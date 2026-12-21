@@ -1,0 +1,35 @@
+# CORE-DECK — AI へのルール
+
+> スマホ縦画面（390×844）でガチャガチャ触って楽しむ、完全オリジナルデザインの **3D メカコックピット＆パーツ整備トイ／シミュレーター**。
+
+## コマンド
+- `npm run dev` — 開発サーバー
+- `npm run typecheck` — 型チェックのみ
+- `npm run build` — 型チェック + 本番ビルド（作業の区切りごとに必ず通す）
+- `npm run preview` — 本番ビルドプレビュー
+
+## 構成（どこに何があるか）
+- `docs/PLAN.md` — 合意済み要件 v1・Phase 1〜4 ロードマップ・検証計測数値
+- `index.html` — スマホ縦画面最優先（390×844）／PC ワイド対応の最小シェル
+- `src/style.css` — 工業計器調レスポンシブオーバーレイ（マルチタッチ対応・スクロール/ズーム誤爆防止）
+- `src/core/types.ts` — 状態・イベント・コア定義のシリアライズ可能な型定義
+- `src/core/constants.ts` — コア3種・スイッチ・しきい値・バランスの定数集
+- `src/core/engine.ts` — DOM 非依存コックピット状態機械（起動シーケンス・過熱・故障・復旧・ガイドヒント）
+- `src/audio/soundEngine.ts` — Web Audio API プロシージャル合成音＋ベルト待機リズム＋振動ハプティクス
+- `src/scene/textures.ts` — プロシージャル PBR 風 Canvas テクスチャ（金属・警告縞・銘板・ガラス亀裂）＋ライブ CRT/HUD/バイザー描画
+- `src/scene/cockpitScene.ts` — Three.js 3D コックピット・ハンガー背景・物理ギミック7種・パーティクル演出
+- `src/scene/interaction.ts` — マルチタッチ対応レイキャスト操作（ドラッグ＆タップ併用）
+- `src/main.ts` — 統合エントリポイント・HUD同期（`textContent` のみ）・デバッグ入口 `window.__coreDeck`
+- `tools/test/verify.py` — Playwright 自動検証（エラー検査・状態遷移テスト・スマホ/PC 撮影）
+
+## ルール
+- **デザイン・名称・音声はすべてオリジナル**。実在作品やキャラクターの意匠・音声は一切使用しない
+- **スマホ縦画面（390×844）で全ギミックが快適に操作・視認できること**を最優先にする
+- **セキュリティ**：外部文字列や状態を `innerHTML` に絶対に入れない（DOM 生成＋`textContent` のみ）。外部通信なし・CSP 明示
+- **数値は定数にまとめる**：コア特性・熱力学・しきい値・操作感度は `src/core/constants.ts` に集約する
+- **画質切替**：影・高解像度・パーティクル数などを画質「高 / 低」で切り替えられるようにする
+- **確認手順**：変更後は必ず `npm run typecheck` と `npm run build` を通し、`tools/test/verify.py` でスマホ／PC のスクリーンショットを撮影し自分で目視確認する
+- **報告の型**：「変えたこと → 確かめたこと → 確かめていないこと → 次」
+
+## デバッグの入口
+- `window.__coreDeck`：`.engine` / `.state()` / `.step(dt, n)` / `.coldStartSequence()` / `.setQuality('high'|'low')` / `.setMuted(bool)` / `.toggle(idx)` / `.insertCore(id)` / `.lockCore(bool)` / `.setDialFreq(v)` / `.setPressure(v)` / `.crankSpin(delta)` / `.setSafetyCover(bool)` / `.setIgnition(bool)` / `.setThrottle(l, r)` / `.setShift(gate)` / `.hitGlass()` / `.pressOverride()` / `.repairGlass()` / `.setVisor(bool)` / `.pullVent()` / `.pullFuse()` / `.replaceFuse()` / `.toggleCable()` / `.shutdown()`

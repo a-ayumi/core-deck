@@ -1,0 +1,538 @@
+import * as THREE from 'three'
+import { CORES } from '../core/constants.ts'
+import type { CockpitState } from '../core/types.ts'
+
+export function makeBrushedMetalTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas')
+  c.width = 512
+  c.height = 512
+  const ctx = c.getContext('2d')!
+  ctx.fillStyle = '#4b5563'
+  ctx.fillRect(0, 0, 512, 512)
+
+  // Fine horizontal brushed grain
+  for (let i = 0; i < 1800; i++) {
+    const y = Math.random() * 512
+    const x = Math.random() * 512
+    const w = 24 + Math.random() * 140
+    const alpha = 0.03 + Math.random() * 0.055
+    ctx.fillStyle = Math.random() > 0.5 ? `rgba(235,245,255,${alpha})` : `rgba(12,16,22,${alpha})`
+    ctx.fillRect(x, y, w, 1)
+  }
+
+  // Subtle panel seams
+  ctx.strokeStyle = 'rgba(0,0,0,0.42)'
+  ctx.lineWidth = 3
+  ctx.strokeRect(8, 8, 496, 496)
+  ctx.beginPath()
+  ctx.moveTo(0, 256)
+  ctx.lineTo(512, 256)
+  ctx.stroke()
+
+  ctx.strokeStyle = 'rgba(255,255,255,0.12)'
+  ctx.lineWidth = 1.5
+  ctx.beginPath()
+  ctx.moveTo(0, 259)
+  ctx.lineTo(512, 259)
+  ctx.stroke()
+
+  // Corner rivets
+  const rivets = [
+    [22, 22], [490, 22], [22, 240], [490, 240],
+    [22, 272], [490, 272], [22, 490], [490, 490],
+  ]
+  for (const [rx, ry] of rivets) {
+    ctx.fillStyle = '#1d2229'
+    ctx.beginPath()
+    ctx.arc(rx, ry, 6, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.fillStyle = '#8b96a5'
+    ctx.beginPath()
+    ctx.arc(rx - 1, ry - 1, 3.8, 0, Math.PI * 2)
+    ctx.fill()
+  }
+
+  const tex = new THREE.CanvasTexture(c)
+  tex.colorSpace = THREE.SRGBColorSpace
+  tex.wrapS = THREE.RepeatWrapping
+  tex.wrapT = THREE.RepeatWrapping
+  return tex
+}
+
+export function makeHazardStripeTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas')
+  c.width = 256
+  c.height = 64
+  const ctx = c.getContext('2d')!
+  ctx.fillStyle = '#e5a910'
+  ctx.fillRect(0, 0, 256, 64)
+  ctx.fillStyle = '#181a1d'
+  for (let x = -64; x < 320; x += 32) {
+    ctx.beginPath()
+    ctx.moveTo(x, 64)
+    ctx.lineTo(x + 16, 64)
+    ctx.lineTo(x + 48, 0)
+    ctx.lineTo(x + 32, 0)
+    ctx.closePath()
+    ctx.fill()
+  }
+  const tex = new THREE.CanvasTexture(c)
+  tex.colorSpace = THREE.SRGBColorSpace
+  tex.wrapS = THREE.RepeatWrapping
+  tex.wrapT = THREE.RepeatWrapping
+  return tex
+}
+
+export function makeLabelTexture(
+  text: string,
+  accent = '#ffd166',
+  bg = '#1a1e24',
+  sub = '',
+): THREE.CanvasTexture {
+  const c = document.createElement('canvas')
+  c.width = 256
+  c.height = 72
+  const ctx = c.getContext('2d')!
+  ctx.fillStyle = bg
+  ctx.fillRect(0, 0, 256, 72)
+
+  ctx.strokeStyle = accent
+  ctx.lineWidth = 4
+  ctx.strokeRect(4, 4, 248, 64)
+
+  ctx.fillStyle = '#f5f8fc'
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  if (sub) {
+    ctx.font = 'bold 28px ui-monospace, monospace'
+    ctx.fillText(text, 128, 28, 224)
+    ctx.fillStyle = accent
+    ctx.font = 'bold 16px ui-monospace, monospace'
+    ctx.fillText(sub, 128, 53, 224)
+  } else {
+    ctx.font = 'bold 34px ui-monospace, monospace'
+    ctx.fillText(text, 128, 37, 226)
+  }
+
+  const tex = new THREE.CanvasTexture(c)
+  tex.colorSpace = THREE.SRGBColorSpace
+  return tex
+}
+
+export function makeGlassCrackTexture(stage: 0 | 1 | 2): THREE.CanvasTexture {
+  const c = document.createElement('canvas')
+  c.width = 256
+  c.height = 256
+  const ctx = c.getContext('2d')!
+  ctx.clearRect(0, 0, 256, 256)
+
+  // Subtle specular streak
+  const grad = ctx.createLinearGradient(0, 0, 256, 256)
+  grad.addColorStop(0, 'rgba(255,255,255,0.22)')
+  grad.addColorStop(0.28, 'rgba(255,255,255,0.03)')
+  grad.addColorStop(0.52, 'rgba(200,240,255,0.12)')
+  grad.addColorStop(1, 'rgba(255,255,255,0.04)')
+  ctx.fillStyle = grad
+  ctx.fillRect(0, 0, 256, 256)
+
+  ctx.strokeStyle = 'rgba(220,245,255,0.6)'
+  ctx.lineWidth = 4
+  ctx.strokeRect(4, 4, 248, 248)
+
+  if (stage >= 1) {
+    const cx = 128
+    const cy = 128
+    const rays = stage === 1 ? 6 : 12
+    ctx.lineCap = 'round'
+    for (let i = 0; i < rays; i++) {
+      const baseAngle = (i / rays) * Math.PI * 2 + (i % 2 === 0 ? 0.1 : -0.14)
+      ctx.strokeStyle = 'rgba(255,255,255,0.92)'
+      ctx.lineWidth = stage === 1 ? 2.6 : 3.2
+      ctx.beginPath()
+      ctx.moveTo(cx, cy)
+      let px = cx
+      let py = cy
+      const segs = stage === 1 ? 3 : 5
+      for (let s = 1; s <= segs; s++) {
+        const len = stage === 1 ? 28 : 26
+        const jitter = (Math.sin(i * 13 + s * 7) * 0.25)
+        px += Math.cos(baseAngle + jitter) * len
+        py += Math.sin(baseAngle + jitter) * len
+        ctx.lineTo(px, py)
+      }
+      ctx.stroke()
+
+      if (stage === 2) {
+        // Cross cracks
+        ctx.strokeStyle = 'rgba(215,245,255,0.78)'
+        ctx.lineWidth = 1.6
+        ctx.beginPath()
+        const r = 34 + (i % 3) * 26
+        const a1 = baseAngle
+        const a2 = baseAngle + (Math.PI * 2) / rays
+        ctx.moveTo(cx + Math.cos(a1) * r, cy + Math.sin(a1) * r)
+        ctx.lineTo(cx + Math.cos(a2) * (r + 8), cy + Math.sin(a2) * (r + 8))
+        ctx.stroke()
+      }
+    }
+
+    // Impact core
+    ctx.fillStyle = stage === 1 ? 'rgba(255,255,255,0.45)' : 'rgba(255,255,255,0.72)'
+    ctx.beginPath()
+    ctx.arc(cx, cy, stage === 1 ? 7 : 13, 0, Math.PI * 2)
+    ctx.fill()
+  }
+
+  const tex = new THREE.CanvasTexture(c)
+  tex.colorSpace = THREE.SRGBColorSpace
+  return tex
+}
+
+export class DynamicDisplay {
+  readonly canvas: HTMLCanvasElement
+  readonly ctx: CanvasRenderingContext2D
+  readonly texture: THREE.CanvasTexture
+
+  constructor(width = 512, height = 256, transparent = false) {
+    this.canvas = document.createElement('canvas')
+    this.canvas.width = width
+    this.canvas.height = height
+    this.ctx = this.canvas.getContext('2d')!
+    this.texture = new THREE.CanvasTexture(this.canvas)
+    this.texture.colorSpace = THREE.SRGBColorSpace
+    if (!transparent) {
+      this.ctx.fillStyle = '#080c10'
+      this.ctx.fillRect(0, 0, width, height)
+    }
+  }
+
+  updateCRT(state: Readonly<CockpitState>, time: number): void {
+    const ctx = this.ctx
+    const w = this.canvas.width
+    const h = this.canvas.height
+    ctx.fillStyle = '#070b0f'
+    ctx.fillRect(0, 0, w, h)
+
+    const powered = state.powerState !== 'DARK'
+    const fault = state.powerState === 'FAULT'
+    const overdrive = state.powerState === 'OVERDRIVE'
+    const core = state.coreSlot.insertedCoreId ? CORES[state.coreSlot.insertedCoreId] : null
+    const accent = overdrive
+      ? '#ff3d47'
+      : fault
+        ? '#ff5a2b'
+        : core
+          ? core.primaryHex
+          : '#38e8ff'
+
+    // Divider
+    ctx.strokeStyle = '#1b2833'
+    ctx.lineWidth = 3
+    ctx.beginPath()
+    ctx.moveTo(270, 8)
+    ctx.lineTo(270, h - 8)
+    ctx.stroke()
+
+    if (!powered) {
+      ctx.fillStyle = 'rgba(90,115,130,0.38)'
+      ctx.font = 'bold 20px ui-monospace, monospace'
+      ctx.textAlign = 'center'
+      ctx.fillText('CRT STANDBY // OFFLINE', 135, 128)
+      ctx.fillText('NO PSI', 392, 128)
+      this.texture.needsUpdate = true
+      return
+    }
+
+    // Left: CRT Oscilloscope
+    ctx.strokeStyle = 'rgba(60,120,145,0.28)'
+    ctx.lineWidth = 1
+    for (let x = 16; x < 264; x += 31) {
+      ctx.beginPath()
+      ctx.moveTo(x, 22)
+      ctx.lineTo(x, 200)
+      ctx.stroke()
+    }
+    for (let y = 22; y <= 200; y += 29.6) {
+      ctx.beginPath()
+      ctx.moveTo(16, y)
+      ctx.lineTo(264, y)
+      ctx.stroke()
+    }
+
+    // Target wave (dashed)
+    const targetCycles = 1.6 + state.dial.targetFreq * 3.8
+    ctx.save()
+    ctx.setLineDash([6, 6])
+    ctx.strokeStyle = 'rgba(255,220,120,0.65)'
+    ctx.lineWidth = 2.5
+    ctx.beginPath()
+    for (let x = 18; x <= 262; x += 4) {
+      const t = (x - 18) / 244
+      const y = 110 + Math.sin(t * Math.PI * 2 * targetCycles + time * 2.2) * 52
+      if (x === 18) ctx.moveTo(x, y)
+      else ctx.lineTo(x, y)
+    }
+    ctx.stroke()
+    ctx.restore()
+
+    // Live dial wave
+    const liveCycles = 1.6 + state.dial.freq * 3.8
+    const waveColor = fault ? '#ff3d47' : state.dial.locked ? '#42ff88' : accent
+    ctx.strokeStyle = waveColor
+    ctx.lineWidth = state.dial.locked ? 4.5 : 3.2
+    ctx.shadowColor = waveColor
+    ctx.shadowBlur = 10
+    ctx.beginPath()
+    for (let x = 18; x <= 262; x += 3) {
+      const t = (x - 18) / 244
+      const jitter = fault ? (Math.random() - 0.5) * 18 : 0
+      const y = 110 + Math.sin(t * Math.PI * 2 * liveCycles + time * (2.2 + (fault ? 8 : 0))) * 52 + jitter
+      if (x === 18) ctx.moveTo(x, y)
+      else ctx.lineTo(x, y)
+    }
+    ctx.stroke()
+    ctx.shadowBlur = 0
+
+    ctx.fillStyle = waveColor
+    ctx.font = 'bold 18px ui-monospace, monospace'
+    ctx.textAlign = 'left'
+    ctx.fillText(
+      state.dial.locked ? 'SYNC: LOCKED' : `FREQ: ${Math.round(state.dial.freq * 100)}Hz`,
+      18,
+      230,
+    )
+    ctx.textAlign = 'right'
+    ctx.fillStyle = '#ffe082'
+    ctx.fillText(`${Math.round(state.syncRate)}%`, 260, 230)
+
+    // Right: Analog Pressure Gauge
+    const gx = 392
+    const gy = 106
+    const r = 74
+    ctx.strokeStyle = '#334552'
+    ctx.lineWidth = 10
+    ctx.beginPath()
+    ctx.arc(gx, gy, r, Math.PI * 0.78, Math.PI * 2.22)
+    ctx.stroke()
+
+    const startA = Math.PI * 0.78
+    const span = Math.PI * 1.44
+    // Green zone arc
+    ctx.strokeStyle = '#39f27a'
+    ctx.lineWidth = 10
+    ctx.beginPath()
+    ctx.arc(
+      gx,
+      gy,
+      r,
+      startA + span * state.pressure.targetMin,
+      startA + span * state.pressure.targetMax,
+    )
+    ctx.stroke()
+
+    // Red overpressure zone
+    ctx.strokeStyle = '#ff3d47'
+    ctx.beginPath()
+    ctx.arc(gx, gy, r, startA + span * 0.85, startA + span)
+    ctx.stroke()
+
+    // Needle
+    const nAngle = startA + span * state.pressure.value
+    ctx.strokeStyle = '#fffae0'
+    ctx.lineWidth = 4
+    ctx.beginPath()
+    ctx.moveTo(gx, gy)
+    ctx.lineTo(gx + Math.cos(nAngle) * (r - 12), gy + Math.sin(nAngle) * (r - 12))
+    ctx.stroke()
+    ctx.fillStyle = '#cfd8dc'
+    ctx.beginPath()
+    ctx.arc(gx, gy, 8, 0, Math.PI * 2)
+    ctx.fill()
+
+    ctx.fillStyle = state.pressure.inZone ? '#42ff88' : state.pressure.value > 0.85 ? '#ff4a52' : '#d8e4ec'
+    ctx.font = 'bold 17px ui-monospace, monospace'
+    ctx.textAlign = 'center'
+    ctx.fillText(`PSI ${Math.round(state.pressure.value * 120)}`, gx, 166)
+
+    // Heat bar below gauge
+    ctx.fillStyle = '#18222a'
+    ctx.fillRect(292, 198, 200, 22)
+    const heatColor = state.heat > 78 ? '#ff3d47' : state.heat > 50 ? '#ff9d2e' : '#35d9ff'
+    ctx.fillStyle = heatColor
+    ctx.fillRect(294, 200, (state.heat / 100) * 196, 18)
+    ctx.fillStyle = '#e6f0f7'
+    ctx.font = 'bold 14px ui-monospace, monospace'
+    ctx.textAlign = 'center'
+    ctx.fillText(`TEMP ${Math.round(state.heat)}%`, 392, 238)
+
+    // Subtle CRT scanlines
+    ctx.fillStyle = 'rgba(0,0,0,0.16)'
+    for (let y = 0; y < h; y += 4) {
+      ctx.fillRect(0, y, w, 1.5)
+    }
+
+    this.texture.needsUpdate = true
+  }
+
+  updateCanopyHUD(state: Readonly<CockpitState>, time: number): void {
+    const ctx = this.ctx
+    const w = this.canvas.width
+    const h = this.canvas.height
+    ctx.clearRect(0, 0, w, h)
+
+    if (state.powerState === 'DARK') {
+      this.texture.needsUpdate = true
+      return
+    }
+
+    const core = state.coreSlot.insertedCoreId ? CORES[state.coreSlot.insertedCoreId] : null
+    const isOvr = state.powerState === 'OVERDRIVE'
+    const isFault = state.powerState === 'FAULT'
+    const color = isOvr ? '#ff3d47' : isFault ? '#ff7034' : core ? core.primaryHex : '#38e8ff'
+
+    ctx.strokeStyle = color
+    ctx.fillStyle = color
+    ctx.lineWidth = 2
+
+    // Outer HUD brackets
+    ctx.beginPath()
+    ctx.moveTo(26, 56); ctx.lineTo(26, 26); ctx.lineTo(76, 26)
+    ctx.moveTo(w - 26, 56); ctx.lineTo(w - 26, 26); ctx.lineTo(w - 76, 26)
+    ctx.moveTo(26, h - 56); ctx.lineTo(26, h - 26); ctx.lineTo(76, h - 26)
+    ctx.moveTo(w - 26, h - 56); ctx.lineTo(w - 26, h - 26); ctx.lineTo(w - 76, h - 26)
+    ctx.stroke()
+
+    // Horizon / pitch ladder when STANDBY+
+    if (state.powerState !== 'AUX') {
+      ctx.globalAlpha = 0.55
+      const cy = h * 0.54
+      ctx.beginPath()
+      ctx.moveTo(155, cy); ctx.lineTo(215, cy)
+      ctx.moveTo(w - 215, cy); ctx.lineTo(w - 155, cy)
+      ctx.moveTo(195, cy - 28); ctx.lineTo(222, cy - 28)
+      ctx.moveTo(w - 222, cy - 28); ctx.lineTo(w - 195, cy - 28)
+      ctx.moveTo(195, cy + 28); ctx.lineTo(222, cy + 28)
+      ctx.moveTo(w - 222, cy + 28); ctx.lineTo(w - 195, cy + 28)
+      ctx.stroke()
+      ctx.globalAlpha = 1
+    }
+
+    // Center reticle
+    const rx = w / 2
+    const ry = h * 0.54
+    const pulse = 1 + Math.sin(time * (isOvr ? 14 : 4)) * 0.08
+    ctx.beginPath()
+    ctx.arc(rx, ry, 20 * pulse, 0, Math.PI * 2)
+    ctx.stroke()
+
+    // Top status banner
+    const banner =
+      state.powerState === 'OVERDRIVE'
+        ? 'LIMITER OFF // OVERDRIVE'
+        : state.powerState === 'FAULT'
+          ? `FAULT // ${state.warningCode ?? 'CHECK SYS'}`
+          : state.powerState === 'ACTIVE'
+            ? `ONLINE // ${state.shiftGate}`
+            : state.powerState === 'READY'
+              ? 'READY FOR IGNITION'
+              : state.powerState === 'STANDBY'
+                ? `${core ? core.label : 'CORE'} STANDBY`
+                : 'AUX POWER ON'
+
+    ctx.font = 'bold 20px ui-monospace, monospace'
+    ctx.textAlign = 'center'
+    ctx.fillText(banner, w / 2, 46)
+
+    // Bottom telemetry line
+    ctx.font = 'bold 16px ui-monospace, monospace'
+    ctx.textAlign = 'left'
+    ctx.fillText(`PWR ${Math.round(state.powerOutput)}%`, 46, h - 38)
+    ctx.textAlign = 'right'
+    ctx.fillText(`RPM ${Math.round(state.rpm)}`, w - 46, h - 38)
+    ctx.textAlign = 'center'
+    ctx.fillText(`SYNC ${Math.round(state.syncRate)}%`, w / 2, h - 38)
+
+    this.texture.needsUpdate = true
+  }
+
+  updateVisorHUD(state: Readonly<CockpitState>, time: number): void {
+    const ctx = this.ctx
+    const w = this.canvas.width
+    const h = this.canvas.height
+    ctx.clearRect(0, 0, w, h)
+
+    const powered = state.powerState !== 'DARK' && state.powerState !== 'FAULT'
+    const core = state.coreSlot.insertedCoreId ? CORES[state.coreSlot.insertedCoreId] : null
+    const color = state.visor.targetLocked
+      ? '#ff4048'
+      : state.powerState === 'OVERDRIVE'
+        ? '#ff5f30'
+        : core
+          ? core.primaryHex
+          : '#38f2ff'
+
+    const drawLens = (cx: number, cy: number, r: number) => {
+      ctx.save()
+      ctx.beginPath()
+      ctx.arc(cx, cy, r, 0, Math.PI * 2)
+      ctx.clip()
+
+      ctx.fillStyle = powered ? 'rgba(6, 26, 36, 0.72)' : 'rgba(10, 14, 18, 0.85)'
+      ctx.fillRect(cx - r, cy - r, r * 2, r * 2)
+
+      if (powered) {
+        // Rotating rangefinder ring
+        ctx.strokeStyle = color
+        ctx.globalAlpha = 0.75
+        ctx.lineWidth = 2
+        ctx.beginPath()
+        ctx.arc(cx, cy, r * 0.76, time * 0.6, time * 0.6 + Math.PI * 1.2)
+        ctx.stroke()
+        ctx.beginPath()
+        ctx.arc(cx, cy, r * 0.76, time * 0.6 + Math.PI * 1.4, time * 0.6 + Math.PI * 1.9)
+        ctx.stroke()
+
+        // Crosshair ticks
+        ctx.globalAlpha = 0.55 + state.visor.focus * 0.45
+        ctx.beginPath()
+        ctx.moveTo(cx - r * 0.62, cy); ctx.lineTo(cx - 18, cy)
+        ctx.moveTo(cx + 18, cy); ctx.lineTo(cx + r * 0.62, cy)
+        ctx.moveTo(cx, cy - r * 0.62); ctx.lineTo(cx, cy - 18)
+        ctx.moveTo(cx, cy + 18); ctx.lineTo(cx, cy + r * 0.62)
+        ctx.stroke()
+
+        // Lock diamond
+        const dSize = state.visor.targetLocked ? 18 : 28 - state.visor.lockProgress * 10
+        ctx.save()
+        ctx.translate(cx, cy)
+        ctx.rotate(state.visor.targetLocked ? Math.PI / 4 : time * (1 - state.visor.lockProgress))
+        ctx.strokeStyle = state.visor.targetLocked ? '#ff4048' : '#ffe066'
+        ctx.lineWidth = state.visor.targetLocked ? 3.5 : 2
+        ctx.strokeRect(-dSize / 2, -dSize / 2, dSize, dSize)
+        ctx.restore()
+
+        ctx.fillStyle = color
+        ctx.font = 'bold 14px ui-monospace, monospace'
+        ctx.textAlign = 'center'
+        ctx.fillText(
+          state.visor.targetLocked ? 'LOCK-ON' : `FOC ${Math.round(state.visor.focus * 100)}%`,
+          cx,
+          cy + r * 0.64,
+        )
+      }
+      ctx.restore()
+
+      // Lens rim glow
+      ctx.strokeStyle = powered ? color : '#3b4a56'
+      ctx.lineWidth = 4
+      ctx.beginPath()
+      ctx.arc(cx, cy, r, 0, Math.PI * 2)
+      ctx.stroke()
+    }
+
+    drawLens(128, 128, 79)
+    drawLens(384, 128, 79)
+
+    this.texture.needsUpdate = true
+  }
+}

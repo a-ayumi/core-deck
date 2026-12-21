@@ -1,0 +1,126 @@
+export type PowerState =
+  | 'DARK'
+  | 'AUX'
+  | 'STANDBY'
+  | 'READY'
+  | 'ACTIVE'
+  | 'OVERDRIVE'
+  | 'FAULT'
+
+export type CoreId = 'ignis' | 'aether' | 'vulcan'
+
+export type CoreTaste = 'industrial' | 'optical' | 'military'
+
+export type ShiftGate = 'REV' | 'N' | 'DRV' | 'OVR'
+
+export type QualityMode = 'high' | 'low'
+
+export interface CoreSpec {
+  id: CoreId
+  code: string
+  label: string
+  taste: CoreTaste
+  primaryColor: number
+  primaryHex: string
+  accentColor: number
+  accentHex: string
+  bpm: number
+  heatMod: number
+  outputMod: number
+  targetFreq: number
+  standbyNotes: readonly number[]
+}
+
+export interface CockpitState {
+  powerState: PowerState
+  toggles: [boolean, boolean, boolean, boolean]
+  safetyCoverOpen: boolean
+  ignitionToggle: boolean
+  coreSlot: {
+    insertedCoreId: CoreId | null
+    locked: boolean
+    lockProgress: number
+    standbyBeat: number
+  }
+  throttleL: number
+  throttleR: number
+  shiftGate: ShiftGate
+  crank: {
+    angle: number
+    velocity: number
+    charge: number
+  }
+  dial: {
+    angle: number
+    freq: number
+    targetFreq: number
+    locked: boolean
+  }
+  pressure: {
+    value: number
+    targetMin: number
+    targetMax: number
+    inZone: boolean
+  }
+  vent: {
+    pull: number
+    venting: boolean
+    steamBurst: number
+  }
+  smashGlass: {
+    cracks: number
+    maxCracks: number
+    shattered: boolean
+    buttonPressed: boolean
+    overdriveTimer: number
+  }
+  visor: {
+    deployed: number
+    targetDeployed: boolean
+    zoom: number
+    focus: number
+    lockProgress: number
+    targetLocked: boolean
+  }
+  maintenance: {
+    cableConnected: boolean
+    fuseBlown: boolean
+    fusePulled: boolean
+  }
+  heat: number
+  powerOutput: number
+  syncRate: number
+  rpm: number
+  warningCode: string | null
+  guideHint: string
+  uptime: number
+  quality: QualityMode
+  muted: boolean
+}
+
+export type CockpitEvent =
+  | { type: 'TOGGLE'; index: number; value: boolean }
+  | { type: 'CORE_INSERT'; coreId: CoreId }
+  | { type: 'CORE_REMOVE'; coreId: CoreId }
+  | { type: 'CORE_LOCK'; locked: boolean; coreId: CoreId | null }
+  | { type: 'DIAL_LOCK'; locked: boolean }
+  | { type: 'CRANK_TICK'; charge: number }
+  | { type: 'SAFETY_COVER'; open: boolean }
+  | { type: 'IGNITION'; powerState: PowerState }
+  | { type: 'IGNITION_DENIED'; reason: string }
+  | { type: 'SHIFT'; gate: ShiftGate }
+  | { type: 'THROTTLE_DETENT'; side: 'L' | 'R'; value: number }
+  | { type: 'GLASS_CRACK'; cracks: number }
+  | { type: 'GLASS_SHATTER' }
+  | { type: 'GLASS_REPAIR' }
+  | { type: 'OVERDRIVE'; active: boolean }
+  | { type: 'VISOR_MOVE'; deployed: boolean }
+  | { type: 'VISOR_LOCK'; locked: boolean }
+  | { type: 'VENT_PURGE' }
+  | { type: 'CABLE_TOGGLE'; connected: boolean }
+  | { type: 'FUSE_BLOW' }
+  | { type: 'FUSE_PULL' }
+  | { type: 'FUSE_REPLACE' }
+  | { type: 'SHUTDOWN' }
+
+export type CockpitEventListener = (event: CockpitEvent, state: Readonly<CockpitState>) => void
