@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { CORE_ORDER, CORES, SHIFT_ORDER, TOGGLE_LABELS } from '../core/constants.ts'
-import type { CockpitEvent, CockpitState, CoreId, QualityMode } from '../core/types.ts'
+import type { CockpitEvent, CockpitState, CoreId, DeckView, QualityMode } from '../core/types.ts'
+import { ArmsDeck } from './armsDeck.ts'
 import {
   DynamicDisplay,
   makeBrushedMetalTexture,
@@ -8,6 +9,8 @@ import {
   makeHazardStripeTexture,
   makeLabelTexture,
 } from './textures.ts'
+
+const ARMS_DECK_OFFSET_X = 4.46
 
 interface GlassShard {
   mesh: THREE.Mesh
@@ -35,9 +38,14 @@ export class CockpitScene {
   readonly scene: THREE.Scene
   readonly camera: THREE.PerspectiveCamera
   readonly hitTargets: THREE.Object3D[] = []
+  readonly armsDeck!: ArmsDeck
 
   private container: HTMLElement
   private quality: QualityMode = 'high'
+  private activeDeck: DeckView = 'main'
+  private isWideLayout = false
+  private currentCamX = 0
+  private targetCamX = 0
   private time = 0
   private shakeIntensity = 0
   private baseCamPos = new THREE.Vector3(0, 0.25, 10.6)
@@ -126,6 +134,8 @@ export class CockpitScene {
   private ventWorldPos = new THREE.Vector3(1.52, -3.15, 0.55)
   private fuseWorldPos = new THREE.Vector3(0.46, -3.15, 0.45)
   private cableWorldPos = new THREE.Vector3(0.92, -3.28, 0.45)
+  private swordWorldPos = new THREE.Vector3(ARMS_DECK_OFFSET_X + 1.26, -1.26, 0.55)
+  private revolverWorldPos = new THREE.Vector3(ARMS_DECK_OFFSET_X - 1.16, -1.94, 0.9)
   private lastCrtUpdate = 0
   private lastHudUpdate = 0
 
@@ -133,7 +143,7 @@ export class CockpitScene {
     this.container = container
     this.scene = new THREE.Scene()
     this.scene.background = new THREE.Color(0x0b1017)
-    this.scene.fog = new THREE.FogExp2(0x0a1018, 0.045)
+    this.scene.fog = new THREE.FogExp2(0x0a1018, 0.036)
 
     this.camera = new THREE.PerspectiveCamera(48, 1, 0.1, 60)
 
@@ -160,6 +170,8 @@ export class CockpitScene {
     this.buildControlDeck()
     this.buildLowerDeck()
     this.buildDropDownVisor()
+    this.armsDeck = new ArmsDeck(this.hitTargets, this.metalTex, this.hazardTex, ARMS_DECK_OFFSET_X)
+    this.scene.add(this.armsDeck.root)
     this.buildParticles()
 
     this.resize()
@@ -281,16 +293,16 @@ export class CockpitScene {
     const hangar = new THREE.Group()
     hangar.position.set(0, 2.4, -2.2)
 
-    // Back dark bay floor
+    // Wide bay floor spanning both MAIN and ARMS decks
     const floor = new THREE.Mesh(
-      new THREE.PlaneGeometry(24, 18),
+      new THREE.PlaneGeometry(34, 18),
       new THREE.MeshStandardMaterial({ color: 0x161b22, roughness: 0.72, metalness: 0.4 }),
     )
     floor.rotation.x = -Math.PI / 2
-    floor.position.set(0, -1.65, -7)
+    floor.position.set(2.2, -1.65, -7)
     hangar.add(floor)
 
-    // Structural bay arches
+    // Structural bay arches centered across panoramic view
     const archMat = new THREE.MeshStandardMaterial({ color: 0x242c36, roughness: 0.65, metalness: 0.6 })
     for (let i = 0; i < 4; i++) {
       const z = -2.2 - i * 3.1
@@ -299,11 +311,11 @@ export class CockpitScene {
       hangar.add(leftCol)
 
       const rightCol = new THREE.Mesh(new THREE.BoxGeometry(0.42, 6.2, 0.48), archMat)
-      rightCol.position.set(3.1 + i * 0.4, 1.2, z)
+      rightCol.position.set(7.6 + i * 0.4, 1.2, z)
       hangar.add(rightCol)
 
-      const beam = new THREE.Mesh(new THREE.BoxGeometry(7.2 + i * 0.8, 0.36, 0.5), archMat)
-      beam.position.set(0, 4.0, z)
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(11.8 + i * 0.8, 0.36, 0.5), archMat)
+      beam.position.set(2.25, 4.0, z)
       hangar.add(beam)
 
       const stripMat = new THREE.MeshStandardMaterial({
@@ -316,7 +328,7 @@ export class CockpitScene {
       stripL.position.set(-1.35, -1.56, z)
       hangar.add(stripL)
       const stripR = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 1.6), stripMat)
-      stripR.position.set(1.35, -1.56, z)
+      stripR.position.set(5.8, -1.56, z)
       hangar.add(stripR)
     }
 
@@ -339,12 +351,12 @@ export class CockpitScene {
     this.pylonRing.position.set(0, 0.4, -8.3)
     hangar.add(this.pylonRing)
 
-    // Back wall glow panel
+    // Wide back wall
     const backWall = new THREE.Mesh(
-      new THREE.PlaneGeometry(18, 10),
+      new THREE.PlaneGeometry(32, 11),
       new THREE.MeshStandardMaterial({ color: 0x0f1620, roughness: 0.85, metalness: 0.3 }),
     )
-    backWall.position.set(0, 1.5, -14.5)
+    backWall.position.set(2.2, 1.5, -14.5)
     hangar.add(backWall)
 
     this.scene.add(hangar)
@@ -368,33 +380,42 @@ export class CockpitScene {
       this.scene.add(bar)
     }
 
-    // Side structural armored pillars (frame both mobile & desktop views!)
+    // Side structural armored pillars (center pillar shared between MAIN & ARMS decks!)
     const pillarL = new THREE.Mesh(new THREE.BoxGeometry(0.32, 8.2, 0.95), trimMat)
     pillarL.position.set(-2.14, 0.05, 0.04)
     this.scene.add(pillarL)
 
-    const pillarR = new THREE.Mesh(new THREE.BoxGeometry(0.32, 8.2, 0.95), trimMat)
-    pillarR.position.set(2.14, 0.05, 0.04)
-    this.scene.add(pillarR)
+    const pillarCenter = new THREE.Mesh(new THREE.BoxGeometry(0.34, 8.2, 0.98), trimMat)
+    pillarCenter.position.set(2.23, 0.05, 0.04)
+    this.scene.add(pillarCenter)
 
     // Top overhead canopy arch
     const topArch = new THREE.Mesh(new THREE.BoxGeometry(4.64, 0.5, 1.25), trimMat)
     topArch.position.set(0, 3.92, 0.15)
     this.scene.add(topArch)
 
-    // Desktop-visible outer bulkhead wings
+    // Outer bulkhead wings placed outside both panoramic decks
     const wingMat = this.makeMetalMat(0x1f252c, 0.65, 0.6)
     const pipeMat = new THREE.MeshStandardMaterial({ color: 0x616b76, roughness: 0.35, metalness: 0.85 })
+    const wingL = new THREE.Mesh(new THREE.BoxGeometry(5.2, 9.2, 1.0), wingMat)
+    wingL.position.set(-4.88, 0.0, -0.7)
+    wingL.rotation.y = 0.28
+    this.scene.add(wingL)
+
+    const wingR = new THREE.Mesh(new THREE.BoxGeometry(5.2, 9.2, 1.0), wingMat)
+    wingR.position.set(9.34, 0.0, -0.7)
+    wingR.rotation.y = -0.28
+    this.scene.add(wingR)
+
+    const pipeL = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 7.6, 12), pipeMat)
+    pipeL.position.set(-2.48, 0.0, 0.18)
+    this.scene.add(pipeL)
+
+    const pipeR = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 7.6, 12), pipeMat)
+    pipeR.position.set(6.94, 0.0, 0.18)
+    this.scene.add(pipeR)
+
     for (const side of [-1, 1]) {
-      const wing = new THREE.Mesh(new THREE.BoxGeometry(5.2, 9.2, 1.0), wingMat)
-      wing.position.set(side * 4.88, 0.0, -0.7)
-      wing.rotation.y = side * -0.28
-      this.scene.add(wing)
-
-      const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 7.6, 12), pipeMat)
-      pipe.position.set(side * 2.48, 0.0, 0.18)
-      this.scene.add(pipe)
-
       // Angled brace strut
       const strut = new THREE.Mesh(new THREE.BoxGeometry(0.22, 2.8, 0.22), trimMat)
       strut.position.set(side * 1.9, 2.85, -0.05)
@@ -1401,7 +1422,43 @@ export class CockpitScene {
         this.spawnSteamBurst(this.fuseWorldPos, 6)
         this.shakeIntensity = Math.max(this.shakeIntensity, 0.22)
         break
+      case 'GEAR_SHIFT':
+        this.shakeIntensity = Math.max(this.shakeIntensity, 0.065)
+        break
+      case 'SWORD_LOCK':
+        this.spawnSparks(this.swordWorldPos, 14)
+        this.spawnSteamBurst(this.swordWorldPos, 5)
+        this.shakeIntensity = Math.max(this.shakeIntensity, 0.2)
+        break
+      case 'SWORD_SURGE':
+        this.shakeIntensity = Math.max(this.shakeIntensity, 0.12)
+        break
+      case 'REVOLVER_FIRE':
+        this.spawnSparks(this.revolverWorldPos, 16)
+        this.spawnSteamBurst(this.revolverWorldPos, 4)
+        this.shakeIntensity = Math.max(this.shakeIntensity, 0.24)
+        break
+      case 'REVOLVER_CLOSE':
+        this.shakeIntensity = Math.max(this.shakeIntensity, 0.06)
+        break
     }
+    this.armsDeck.handleEvent(event)
+  }
+
+  setDeck(deck: DeckView, instant = false): void {
+    this.activeDeck = deck
+    if (!this.isWideLayout) {
+      this.targetCamX = deck === 'main' ? 0 : ARMS_DECK_OFFSET_X
+      if (instant) this.currentCamX = this.targetCamX
+    }
+  }
+
+  getDeck(): DeckView {
+    return this.activeDeck
+  }
+
+  isWide(): boolean {
+    return this.isWideLayout
   }
 
   setQuality(quality: QualityMode): void {
@@ -1417,19 +1474,27 @@ export class CockpitScene {
     const aspect = w / h
 
     this.camera.aspect = aspect
-    this.camera.fov = aspect < 0.7 ? 50 : 46
+    this.isWideLayout = aspect >= 1.05
+    this.camera.fov = this.isWideLayout ? 46 : 50
 
-    // Fit full 4.5w × 8.1h cockpit cleanly on both mobile portrait and desktop landscape
+    // Wide desktop shows BOTH MAIN + ARMS side by side; portrait focuses cleanly on active deck
     const vRad = THREE.MathUtils.degToRad(this.camera.fov * 0.5)
     const tanHalf = Math.tan(vRad)
-    const needHeight = aspect < 0.7 ? 8.65 : 9.15
-    const needWidth = 4.65
+    const needHeight = this.isWideLayout ? 9.15 : 8.65
+    const needWidth = this.isWideLayout ? 9.45 : 4.65
     const distForH = needHeight / (2 * tanHalf)
     const distForW = needWidth / (2 * tanHalf * aspect)
     const dist = Math.max(distForH, distForW)
 
-    this.baseCamPos.set(0, aspect < 0.7 ? 0.14 : 0.22, dist)
-    this.baseCamTarget.set(0, aspect < 0.7 ? 0.04 : 0.12, 0)
+    this.targetCamX = this.isWideLayout
+      ? ARMS_DECK_OFFSET_X * 0.5
+      : this.activeDeck === 'main'
+        ? 0
+        : ARMS_DECK_OFFSET_X
+    this.currentCamX = this.targetCamX
+
+    this.baseCamPos.set(this.currentCamX, this.isWideLayout ? 0.18 : 0.14, dist)
+    this.baseCamTarget.set(this.currentCamX, this.isWideLayout ? 0.08 : 0.04, 0)
     this.camera.position.copy(this.baseCamPos)
     this.camera.lookAt(this.baseCamTarget)
     this.camera.updateProjectionMatrix()
@@ -1675,6 +1740,14 @@ export class CockpitScene {
         this.visorHUD.updateVisorHUD(state, t)
       }
     }
+
+    // Smooth horizontal pan between MAIN and ARMS decks on portrait screens
+    this.currentCamX += (this.targetCamX - this.currentCamX) * Math.min(1, dt * 10)
+    this.baseCamPos.x = this.currentCamX
+    this.baseCamTarget.x = this.currentCamX
+
+    // Update right-hand ArmsDeck (gearbox, sword pedestal, revolver)
+    this.armsDeck.update(dt, state)
 
     // Camera micro-shake
     let sx = 0

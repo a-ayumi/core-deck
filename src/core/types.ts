@@ -13,6 +13,12 @@ export type CoreTaste = 'industrial' | 'optical' | 'military'
 
 export type ShiftGate = 'REV' | 'N' | 'DRV' | 'OVR'
 
+export type GearPosition = 'R' | 'N' | '1' | '2' | '3' | '4' | '5'
+
+export type ChamberState = 'empty' | 'loaded' | 'spent'
+
+export type DeckView = 'main' | 'arms'
+
 export type QualityMode = 'high' | 'low'
 
 export interface CoreSpec {
@@ -45,6 +51,38 @@ export interface CockpitState {
   throttleL: number
   throttleR: number
   shiftGate: ShiftGate
+  gearbox: {
+    gear: GearPosition
+    stickX: number
+    stickY: number
+    clutchPulse: number
+    engineRpm: number
+  }
+  sword: {
+    depth: number
+    targetDepth: number
+    locked: boolean
+    clampProgress: number
+    surgeTimer: number
+  }
+  revolver: {
+    chambers: [
+      ChamberState,
+      ChamberState,
+      ChamberState,
+      ChamberState,
+      ChamberState,
+      ChamberState,
+    ]
+    activeIndex: number
+    cylinderAngle: number
+    spinVelocity: number
+    open: boolean
+    openProgress: number
+    hammerCock: number
+    muzzleFlash: number
+    shotsFired: number
+  }
   crank: {
     angle: number
     velocity: number
@@ -109,6 +147,17 @@ export type CockpitEvent =
   | { type: 'IGNITION'; powerState: PowerState }
   | { type: 'IGNITION_DENIED'; reason: string }
   | { type: 'SHIFT'; gate: ShiftGate }
+  | { type: 'GEAR_SHIFT'; gear: GearPosition; prev: GearPosition }
+  | { type: 'SWORD_LOCK' }
+  | { type: 'SWORD_DRAW' }
+  | { type: 'SWORD_SURGE' }
+  | { type: 'REVOLVER_OPEN'; spentEjected: number }
+  | { type: 'REVOLVER_CLOSE' }
+  | { type: 'REVOLVER_LOAD'; chamber: number; loadedCount: number }
+  | { type: 'REVOLVER_EJECT'; count: number }
+  | { type: 'REVOLVER_SPIN_TICK' }
+  | { type: 'REVOLVER_FIRE'; chamber: number; remaining: number }
+  | { type: 'REVOLVER_DRY_FIRE'; chamber: number }
   | { type: 'THROTTLE_DETENT'; side: 'L' | 'R'; value: number }
   | { type: 'GLASS_CRACK'; cracks: number }
   | { type: 'GLASS_SHATTER' }

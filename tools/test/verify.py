@@ -165,7 +165,68 @@ def main():
             assert s_ray["smashGlass"]["cracks"] == 1, f"expected raycast click to crack glass (cracks=1), got {s_ray['smashGlass']}"
             page.evaluate("() => window.__coreDeck.repairGlass()")
 
-            page.evaluate("() => window.__coreDeck.coldStartSequence('vulcan')")
+            # 7. ARMS Deck verification on portrait 390x844 (H-gearbox, Sword pedestal, Swing-out Revolver)
+            page.evaluate("""() => {
+                const d = window.__coreDeck;
+                d.coldStartSequence('aether');
+                d.setThrottle(0.85, 0.85);
+                d.setDeck('arms', true);
+                d.setGear('1'); d.step(0.04, 8);
+                d.setGear('2'); d.step(0.04, 8);
+                d.setGear('3'); d.step(0.04, 8);
+                d.setGear('4'); d.step(0.04, 8);
+                d.setGear('5'); d.step(0.04, 8);
+                d.setGear('R'); d.step(0.04, 8);
+                d.setGear('3'); d.step(0.04, 14);
+                d.insertSword();
+                d.setRevolverOpen(true);
+                d.loadRevolver();
+                d.loadRevolver();
+                d.loadRevolver();
+                d.loadRevolver();
+                d.spinRevolver(1.0);
+                d.setRevolverOpen(false);
+                d.step(0.05, 16);
+            }""")
+            s_arms = page.evaluate("() => window.__coreDeck.state()")
+            assert s_arms["gearbox"]["gear"] == "3", f"expected gear 3, got {s_arms['gearbox']['gear']}"
+            assert s_arms["shiftGate"] == "DRV", f"expected shiftGate DRV, got {s_arms['shiftGate']}"
+            assert s_arms["sword"]["locked"] is True, "expected sword locked"
+            assert s_arms["sword"]["surgeTimer"] > 0, "expected sword surge active"
+            assert s_arms["revolver"]["open"] is False, "expected revolver closed"
+            assert s_arms["revolver"]["chambers"].count("loaded") == 6, f"expected 6 loaded shells, got {s_arms['revolver']['chambers']}"
+            page.wait_for_timeout(150)
+            page.screenshot(path=str(out_dir / "07_phone_arms_deck.png"))
+
+            # 8. Fire revolver via REAL pointer click on FIRE trigger (390x844)!
+            page.mouse.click(195, 738)
+            page.wait_for_timeout(60)
+            s_fire = page.evaluate("() => window.__coreDeck.state()")
+            assert s_fire["revolver"]["shotsFired"] >= 1, f"expected real pointer click on FIRE trigger to shoot, got {s_fire['revolver']}"
+            assert "spent" in s_fire["revolver"]["chambers"], "expected spent chamber after firing"
+            page.screenshot(path=str(out_dir / "08_phone_arms_fire.png"))
+
+            # Eject spent shells & draw sword
+            page.evaluate("""() => {
+                const d = window.__coreDeck;
+                d.setRevolverOpen(true);
+                d.ejectRevolver();
+                d.drawSword();
+                d.step(0.05, 14);
+            }""")
+            s_eject = page.evaluate("() => window.__coreDeck.state()")
+            assert s_eject["revolver"]["chambers"].count("spent") == 0, "expected spent shells ejected"
+            assert s_eject["sword"]["locked"] is False, "expected sword drawn"
+
+            # Desktop side-by-side panoramic screenshot (MAIN + ARMS both visible!)
+            page.evaluate("""() => {
+                const d = window.__coreDeck;
+                d.coldStartSequence('vulcan');
+                d.setRevolverOpen(false);
+                d.insertSword();
+                d.setGear('5');
+                d.setDeck('main', true);
+            }""")
             page.set_viewport_size({"width": 1280, "height": 800})
             page.evaluate("() => window.__coreDeck.step(0.05, 18)")
             page.wait_for_timeout(250)
@@ -187,6 +248,12 @@ def main():
                     "recovered": s_rec["powerState"],
                     "shutdown": s_off["powerState"],
                     "raycastGlassCrack": s_ray["smashGlass"]["cracks"],
+                    "armsGear": s_arms["gearbox"]["gear"],
+                    "swordLocked": s_arms["sword"]["locked"],
+                    "revolverLoaded": s_arms["revolver"]["chambers"].count("loaded"),
+                    "revolverShotsFired": s_fire["revolver"]["shotsFired"],
+                    "spentAfterEject": s_eject["revolver"]["chambers"].count("spent"),
+                    "swordDrawn": not s_eject["sword"]["locked"],
                 },
             }
             print(json.dumps(summary, indent=2, ensure_ascii=False))

@@ -6,6 +6,7 @@ import {
   CRANK_READY_THRESHOLD,
   DEFAULT_TARGET_FREQ,
   DIAL_LOCK_TOLERANCE,
+  GEAR_POSITIONS,
   LOCK_LEVER_SPEED,
   MAX_GLASS_CRACKS,
   OVERDRIVE_DURATION,
@@ -15,7 +16,10 @@ import {
   PASSIVE_COOL_RATE,
   PRESSURE_TARGET_MAX,
   PRESSURE_TARGET_MIN,
+  REVOLVER_CHAMBERS,
   SHIFT_ORDER,
+  SWORD_CLAMP_SPEED,
+  SWORD_SURGE_DURATION,
   THROTTLE_DETENTS,
   VENT_COOL_RATE,
   VENT_DURATION,
@@ -27,6 +31,7 @@ import type {
   CockpitEventListener,
   CockpitState,
   CoreId,
+  GearPosition,
   QualityMode,
   ShiftGate,
 } from './types.ts'
@@ -53,6 +58,8 @@ function nearestDetent(v: number): number {
   return best
 }
 
+const CHAMBER_STEP = (Math.PI * 2) / REVOLVER_CHAMBERS
+
 export class CockpitEngine {
   private state: CockpitState
   private listeners = new Set<CockpitEventListener>()
@@ -61,6 +68,9 @@ export class CockpitEngine {
   private lastDetentR = 0
   private ventTimer = 0
   private buttonPressTimer = 0
+  private gearDragging = false
+  private swordDragging = false
+  private lastCylinderTickStep = 0
 
   constructor() {
     this.state = {
@@ -77,6 +87,31 @@ export class CockpitEngine {
       throttleL: 0,
       throttleR: 0,
       shiftGate: 'N',
+      gearbox: {
+        gear: 'N',
+        stickX: 0,
+        stickY: 0,
+        clutchPulse: 0,
+        engineRpm: 0,
+      },
+      sword: {
+        depth: 0,
+        targetDepth: 0,
+        locked: false,
+        clampProgress: 0,
+        surgeTimer: 0,
+      },
+      revolver: {
+        chambers: ['loaded', 'loaded', 'empty', 'empty', 'empty', 'empty'],
+        activeIndex: 0,
+        cylinderAngle: 0,
+        spinVelocity: 0,
+        open: false,
+        openProgress: 0,
+        hammerCock: 0,
+        muzzleFlash: 0,
+        shotsFired: 0,
+      },
       crank: {
         angle: 0,
         velocity: 0,
@@ -339,6 +374,14 @@ export class CockpitEngine {
   setShiftGate(gate: ShiftGate): void {
     if (this.state.shiftGate === gate) return
     this.state.shiftGate = gate
+    const targetGear: GearPosition =
+      gate === 'REV' ? 'R' : gate === 'N' ? 'N' : gate === 'OVR' ? '5' : '3'
+    if (this.state.gearbox.gear !== targetGear) {
+      const prev = this.state.gearbox.gear
+      this.state.gearbox.gear = targetGear
+      this.state.gearbox.clutchPulse = 1
+      this.emit({ type: 'GEAR_SHIFT', gear: targetGear, prev })
+    }
     this.emit({ type: 'SHIFT', gate })
     this.recomputeStatus()
   }
@@ -349,6 +392,239 @@ export class CockpitEngine {
     const next = SHIFT_ORDER[nextIdx]
     this.setShiftGate(next)
     return next
+  }
+
+  setGear(gear: GearPosition): void {
+    this.gearDragging = false
+    const prev = this.state.gearbox.gear
+    if (prev !== gear) {
+      this.state.gearbox.gear = gear
+      this.state.gearbox.clutchPulse = 1
+      this.emit({ type: 'GEAR_SHIFT', gear, prev })
+    }
+    const syncedGate: ShiftGate =
+      gear === 'R' ? 'REV' : gear === 'N' ? 'N' : gear === '5' ? 'OVR' : 'DRV'
+    if (this.state.shiftGate !== syncedGate) {
+      this.state.shiftGate = syncedGate
+      this.emit({ type: 'SHIFT', gate: syncedGate })
+    }
+    this.recomputeStatus()
+  }
+
+  dragGearStick(normX: number, normY: number): void {
+    this.gearDragging = true
+    const nx = clamp(normX, -1, 1)
+    const ny = clamp(normY, -1, 1)
+    const gb = this.state.gearbox
+    // Constrain to real H-gate channels: horizontal crossover near Y=0, vertical lanes at X=-1/0/1
+    if (Math.abs(ny) < 0.28) {
+      gb.stickX = nx
+      gb.stickY = clamp(ny, -0.22, 0.22)
+    } else {
+      const col = nx < -0.36 ? -1 : nx > 0.36 ? 1 : 0
+      gb.stickX = col
+      gb.stickY = ny
+      if (Math.abs(ny) > 0.62) {
+        let g: GearPosition = 'N'
+        if (col === -1) g = ny > 0 ? '1' : '2'
+        else if (col === 0) g = ny > 0 ? '3' : '4'
+        else g = ny > 0 ? '5' : 'R'
+        if (gb.gear !== g) {
+          const prev = gb.gear
+          gb.gear = g
+          gb.clutchPulse = 1
+          this.emit({ type: 'GEAR_SHIFT', gear: g, prev })
+          const syncedGate: ShiftGate =
+            g === 'R' ? 'REV' : g === '5' ? 'OVR' : 'DRV'
+          if (this.state.shiftGate !== syncedGate) {
+            this.state.shiftGate = syncedGate
+            this.emit({ type: 'SHIFT', gate: syncedGate })
+          }
+          this.recomputeStatus()
+        }
+      }
+    }
+  }
+
+  releaseGearStick(): void {
+    this.gearDragging = false
+    const gb = this.state.gearbox
+    if (Math.abs(gb.stickY) < 0.45 && gb.gear !== 'N') {
+      this.setGear('N')
+    }
+  }
+
+  setSwordDrag(depth01: number): void {
+    this.swordDragging = true
+    const d = clamp(depth01, 0, 1)
+    this.state.sword.depth = d
+    this.state.sword.targetDepth = d
+  }
+
+  releaseSwordDrag(): void {
+    this.swordDragging = false
+    if (this.state.sword.depth >= 0.62) {
+      this.insertSword()
+    } else {
+      this.drawSword()
+    }
+  }
+
+  insertSword(): void {
+    this.swordDragging = false
+    const sw = this.state.sword
+    sw.targetDepth = 1
+    if (!sw.locked) {
+      sw.locked = true
+      sw.surgeTimer = SWORD_SURGE_DURATION
+      this.state.heat = clamp(this.state.heat + 6, 0, OVERHEAT_THRESHOLD)
+      this.emit({ type: 'SWORD_LOCK' })
+      this.emit({ type: 'SWORD_SURGE' })
+      this.recomputeStatus()
+    } else {
+      this.triggerSwordSurge()
+    }
+  }
+
+  drawSword(): void {
+    this.swordDragging = false
+    const sw = this.state.sword
+    sw.targetDepth = 0
+    if (sw.locked) {
+      sw.locked = false
+      sw.surgeTimer = 0
+      this.emit({ type: 'SWORD_DRAW' })
+      this.recomputeStatus()
+    }
+  }
+
+  triggerSwordSurge(): void {
+    const sw = this.state.sword
+    if (!sw.locked) return
+    sw.surgeTimer = SWORD_SURGE_DURATION
+    this.state.heat = clamp(this.state.heat + 5, 0, OVERHEAT_THRESHOLD)
+    this.emit({ type: 'SWORD_SURGE' })
+    this.recomputeStatus()
+  }
+
+  setRevolverOpen(open: boolean): void {
+    const rev = this.state.revolver
+    if (rev.open === open) return
+    rev.open = open
+    if (!open) {
+      // Snap cylinder to nearest chamber on closing
+      const snapped =
+        ((-Math.round(rev.cylinderAngle / CHAMBER_STEP) % REVOLVER_CHAMBERS) + REVOLVER_CHAMBERS) %
+        REVOLVER_CHAMBERS
+      rev.activeIndex = snapped
+      rev.spinVelocity = 0
+      this.emit({ type: 'REVOLVER_CLOSE' })
+    } else {
+      this.emit({ type: 'REVOLVER_OPEN', spentEjected: 0 })
+    }
+    this.recomputeStatus()
+  }
+
+  toggleRevolverOpen(): boolean {
+    const next = !this.state.revolver.open
+    this.setRevolverOpen(next)
+    return next
+  }
+
+  loadRevolverRound(): boolean {
+    const rev = this.state.revolver
+    if (!rev.open) {
+      this.setRevolverOpen(true)
+    }
+    // Look for first empty chamber starting from activeIndex
+    let target = -1
+    for (let i = 0; i < REVOLVER_CHAMBERS; i++) {
+      const idx = (rev.activeIndex + i) % REVOLVER_CHAMBERS
+      if (rev.chambers[idx] === 'empty') {
+        target = idx
+        break
+      }
+    }
+    if (target === -1) {
+      // If any spent shells exist, eject them first for smooth 1-tap reload feel
+      const spentCount = rev.chambers.filter((c) => c === 'spent').length
+      if (spentCount > 0) {
+        this.ejectRevolverShells()
+        return false
+      }
+      return false
+    }
+    rev.chambers[target] = 'loaded'
+    rev.activeIndex = (target + 1) % REVOLVER_CHAMBERS
+    const loadedCount = rev.chambers.filter((c) => c === 'loaded').length
+    this.emit({ type: 'REVOLVER_LOAD', chamber: target, loadedCount })
+    this.recomputeStatus()
+    return true
+  }
+
+  ejectRevolverShells(): number {
+    const rev = this.state.revolver
+    if (!rev.open) {
+      this.setRevolverOpen(true)
+    }
+    let count = 0
+    for (let i = 0; i < REVOLVER_CHAMBERS; i++) {
+      if (rev.chambers[i] === 'spent') {
+        rev.chambers[i] = 'empty'
+        count++
+      }
+    }
+    if (count > 0) {
+      this.emit({ type: 'REVOLVER_EJECT', count })
+    }
+    this.recomputeStatus()
+    return count
+  }
+
+  spinRevolver(deltaRad: number): void {
+    const rev = this.state.revolver
+    if (rev.open) {
+      rev.cylinderAngle += deltaRad
+      rev.spinVelocity = clamp(deltaRad * 14, -22, 22)
+      const step = Math.floor(rev.cylinderAngle / CHAMBER_STEP)
+      if (step !== this.lastCylinderTickStep) {
+        this.lastCylinderTickStep = step
+        this.emit({ type: 'REVOLVER_SPIN_TICK' })
+      }
+    } else {
+      const dir = deltaRad >= 0 ? 1 : -1
+      rev.activeIndex = (rev.activeIndex + dir + REVOLVER_CHAMBERS) % REVOLVER_CHAMBERS
+      this.emit({ type: 'REVOLVER_SPIN_TICK' })
+    }
+  }
+
+  fireRevolver(): boolean {
+    const rev = this.state.revolver
+    if (rev.open) {
+      this.state.warningCode = 'CYL-OPEN'
+      this.emit({ type: 'IGNITION_DENIED', reason: 'CYL-OPEN' })
+      this.recomputeStatus()
+      return false
+    }
+    rev.hammerCock = 1.0
+    const chamberIdx = rev.activeIndex
+    const current = rev.chambers[chamberIdx]
+    rev.activeIndex = (rev.activeIndex + 1) % REVOLVER_CHAMBERS
+
+    if (current === 'loaded') {
+      rev.chambers[chamberIdx] = 'spent'
+      rev.muzzleFlash = 1.0
+      rev.shotsFired += 1
+      this.state.heat = clamp(this.state.heat + 7, 0, OVERHEAT_THRESHOLD)
+      const remaining = rev.chambers.filter((c) => c === 'loaded').length
+      this.emit({ type: 'REVOLVER_FIRE', chamber: chamberIdx, remaining })
+      this.recomputeStatus()
+      return true
+    }
+
+    this.emit({ type: 'REVOLVER_DRY_FIRE', chamber: chamberIdx })
+    this.recomputeStatus()
+    return false
   }
 
   spinCrank(deltaRad: number): void {
@@ -576,6 +852,9 @@ export class CockpitEngine {
     this.state.throttleL = 0
     this.state.throttleR = 0
     this.state.shiftGate = 'N'
+    this.state.gearbox.gear = 'N'
+    this.state.gearbox.clutchPulse = 0
+    this.state.gearbox.engineRpm = 0
     this.state.smashGlass.overdriveTimer = 0
     this.state.smashGlass.buttonPressed = false
     if (repairGlass) {
@@ -680,6 +959,81 @@ export class CockpitEngine {
       }
     }
 
+    // Gearbox H-gate L-path animation & engine RPM
+    const gb = s.gearbox
+    if (!this.gearDragging) {
+      const target = GEAR_POSITIONS[gb.gear]
+      const moveSpeed = 12.0 * dt
+      if (Math.abs(gb.stickX - target.x) > 0.04) {
+        // Pull into neutral crossbar first before sliding horizontally
+        if (Math.abs(gb.stickY) > 0.06) {
+          gb.stickY += clamp(-gb.stickY, -moveSpeed, moveSpeed)
+        } else {
+          gb.stickY = 0
+          gb.stickX += clamp(target.x - gb.stickX, -moveSpeed, moveSpeed)
+        }
+      } else {
+        gb.stickX = target.x
+        gb.stickY += clamp(target.y - gb.stickY, -moveSpeed, moveSpeed)
+      }
+    }
+    gb.clutchPulse = Math.max(0, gb.clutchPulse - dt * 2.8)
+    const gearRatio = GEAR_POSITIONS[gb.gear].ratio
+    const avgThrottleForRpm = (s.throttleL + s.throttleR) * 0.5
+    let targetEngineRpm = 0
+    if (s.powerState === 'ACTIVE' || s.powerState === 'OVERDRIVE') {
+      const raw =
+        s.powerState === 'OVERDRIVE'
+          ? 8400 + Math.sin(this.state.uptime * 22) * 260
+          : 1200 + avgThrottleForRpm * (5200 + gearRatio * 2400) + gearRatio * 900
+      targetEngineRpm = clamp(raw * (1 - gb.clutchPulse * 0.28), 800, 9000)
+    } else if (s.powerState === 'READY' || s.powerState === 'STANDBY') {
+      targetEngineRpm = 900 + avgThrottleForRpm * 1600
+    }
+    gb.engineRpm += (targetEngineRpm - gb.engineRpm) * Math.min(1, dt * 6.5)
+
+    // Ignition sword depth, locking clamps & blade surge decay
+    const sw = s.sword
+    if (!this.swordDragging) {
+      sw.depth += clamp(sw.targetDepth - sw.depth, -7.5 * dt, 7.5 * dt)
+    }
+    const clampTarget = sw.locked ? 1 : 0
+    sw.clampProgress += clamp(
+      clampTarget - sw.clampProgress,
+      -SWORD_CLAMP_SPEED * dt,
+      SWORD_CLAMP_SPEED * dt,
+    )
+    if (sw.surgeTimer > 0) {
+      sw.surgeTimer = Math.max(0, sw.surgeTimer - dt)
+    }
+
+    // Revolver swing-out, cylinder spin inertia, hammer & muzzle flash decay
+    const rev = s.revolver
+    const openTarget = rev.open ? 1 : 0
+    rev.openProgress += clamp(openTarget - rev.openProgress, -6.8 * dt, 6.8 * dt)
+    if (rev.open) {
+      if (Math.abs(rev.spinVelocity) > 0.04) {
+        rev.cylinderAngle += rev.spinVelocity * dt
+        rev.spinVelocity *= Math.exp(-2.8 * dt)
+        const step = Math.floor(rev.cylinderAngle / CHAMBER_STEP)
+        if (step !== this.lastCylinderTickStep) {
+          this.lastCylinderTickStep = step
+          this.emit({ type: 'REVOLVER_SPIN_TICK' })
+        }
+      } else {
+        rev.spinVelocity = 0
+      }
+    } else {
+      const targetAngle = -rev.activeIndex * CHAMBER_STEP
+      // Shortest circular delta
+      let diff = targetAngle - rev.cylinderAngle
+      while (diff > Math.PI) diff -= Math.PI * 2
+      while (diff < -Math.PI) diff += Math.PI * 2
+      rev.cylinderAngle += diff * Math.min(1, dt * 15)
+    }
+    rev.hammerCock = Math.max(0, rev.hammerCock - dt * 5.2)
+    rev.muzzleFlash = Math.max(0, rev.muzzleFlash - dt * 7.5)
+
     // Thermal & RPM simulation
     const avgThrottle = (s.throttleL + s.throttleR) * 0.5
     const coreHeatMod = activeCore ? activeCore.heatMod : 1.0
@@ -712,9 +1066,10 @@ export class CockpitEngine {
         this.triggerFault()
       }
 
+      const swordBonus = sw.locked ? 22 : 0
       const targetOutput = isOvr
         ? 150
-        : clamp((52 + avgThrottle * 58 * shiftMult) * coreOutMod, 0, 130)
+        : clamp((52 + avgThrottle * 58 * shiftMult) * coreOutMod + swordBonus, 0, 145)
       s.powerOutput += (targetOutput - s.powerOutput) * Math.min(1, dt * 5)
     } else if (s.powerState === 'READY' || s.powerState === 'STANDBY') {
       const targetRpm = s.powerState === 'READY' ? 18 : 8

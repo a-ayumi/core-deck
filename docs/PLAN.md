@@ -30,3 +30,11 @@
 - **状態遷移テスト**：`DARK` → `STANDBY`（`IGNIS`）→ `ACTIVE`（`AETHER`, `syncRate: 96`, `visorLocked: true`）→ `OVERDRIVE`（`glassShattered: true`）→ `FAULT`（`fuseBlown: true`）→ 復旧（`READY`）→ `SHUTDOWN`（`DARK`）すべて合格
 - **実ポインタ操作検証**：390×844 画面のガラス破壊ボタン直クリックでレイキャスト命中＆亀裂進行（`raycastGlassCrack: 1`）を確認
 - **撮影＆目視確認**：スマホ縦（390×844）5枚・PC 横（1280×800）1枚を確認（PMREM スタジオ環境マップ・バイザー収納/降下・レンズ HUD 整列・全銘板の視認性・破片＆蒸気＆火花パーティクル）
+
+## 6. Phase 1.5 ARMS デッキ拡張結果（2026-12-24 計測）
+- **追加ギミック**：右側 `ARMS` デッキに **Hゲート 5MT 変速ギア（`1〜5 / N / R`）**・**剣装填ペデスタル（抜刀⇄挿入＆クランプ＆ブレードサージ）**・**6連装スイングアウト・リボルバー（開→装填→回転→閉→発砲→空薬莢排出）**＋右側キャノピー透過 HUD＋標的ドローンを追加
+- **レスポンシブ表示**：スマホ縦（390×844）は `ARMS / MAIN` トグル＆画面端タブで滑らかにパン切替、PC 横（1280×800）は `MAIN` と `ARMS` を2面並列パノラマ表示
+- **ビルド**：`npm run typecheck && npm run build` 成功（`dist/index.html` 2.15 kB / `dist/assets/index-HAvwCaD6.css` 4.00 kB / `dist/assets/index-Dn3O8T0M.js` 660.28 kB, gzip 169.64 kB）
+- **自動検証（`tools/test/verify.py`）**：終了コード `0`・エラー `0`・WebGL/Three 警告 `0`
+  - 変速 `1→2→3→4→5→R→3`・`shiftGate` 同期・剣ロック＆サージ・6/6 装填→閉鎖→**`FIRE` トリガー実ポインタクリック発砲**（`revolverShotsFired: 1`）→空薬莢排出（`spentAfterEject: 0`）→抜刀すべて合格
+  - スクリーンショット（`01_phone_dark.png`, `06_desktop_active.png`, `07_phone_arms_deck.png`, `08_phone_arms_fire.png`）を目視確認済み

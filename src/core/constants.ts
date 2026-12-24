@@ -1,4 +1,4 @@
-import type { CoreId, CoreSpec, ShiftGate } from './types.ts'
+import type { CoreId, CoreSpec, GearPosition, ShiftGate } from './types.ts'
 
 export const CORE_ORDER: readonly CoreId[] = ['ignis', 'aether', 'vulcan']
 
@@ -53,6 +53,25 @@ export const CORES: Record<CoreId, CoreSpec> = {
 export const TOGGLE_LABELS = ['BATT', 'HYDR', 'AVION', 'WEAP'] as const
 
 export const SHIFT_ORDER: readonly ShiftGate[] = ['REV', 'N', 'DRV', 'OVR']
+
+export const GEAR_ORDER: readonly GearPosition[] = ['R', 'N', '1', '2', '3', '4', '5']
+
+export const GEAR_POSITIONS: Record<
+  GearPosition,
+  { x: number; y: number; ratio: number; label: string }
+> = {
+  '1': { x: -1, y: 1, ratio: 0.45, label: '1ST' },
+  '2': { x: -1, y: -1, ratio: 0.64, label: '2ND' },
+  '3': { x: 0, y: 1, ratio: 0.82, label: '3RD' },
+  '4': { x: 0, y: -1, ratio: 1.0, label: '4TH' },
+  '5': { x: 1, y: 1, ratio: 1.28, label: '5TH' },
+  R: { x: 1, y: -1, ratio: 0.52, label: 'REV' },
+  N: { x: 0, y: 0, ratio: 0.18, label: 'NEUT' },
+}
+
+export const REVOLVER_CHAMBERS = 6
+export const SWORD_SURGE_DURATION = 1.6
+export const SWORD_CLAMP_SPEED = 8.0
 
 export const THROTTLE_DETENTS: readonly number[] = [0, 0.33, 0.67, 1.0]
 

@@ -323,6 +323,96 @@ export class SoundEngine {
         this.noise(0.32, 'lowpass', 1000, 140, 2, 0.16)
         this.vibrate(35)
         break
+      case 'GEAR_SHIFT': {
+        // Heavy double-clack H-gate metal shift
+        this.noise(0.036, 'bandpass', 1100, 380, 4.5, 0.28)
+        this.tone(175, 82, 0.06, 'triangle', 0.14)
+        this.noise(0.048, 'bandpass', 760, 240, 3.6, 0.32, 0.052)
+        this.tone(132, 58, 0.09, 'sawtooth', 0.12, 0.052)
+        if (event.gear === 'R') {
+          this.tone(1480, 1480, 0.14, 'sine', 0.08, 0.09)
+          this.tone(1480, 1480, 0.14, 'sine', 0.07, 0.34)
+        }
+        this.vibrate([22, 18, 32])
+        break
+      }
+      case 'SWORD_LOCK': {
+        // Steel blade slide -> heavy clamp slam -> harmonic lock chord
+        this.noise(0.18, 'highpass', 1200, 3400, 2.5, 0.24)
+        this.tone(110, 48, 0.26, 'sawtooth', 0.22, 0.14)
+        this.noise(0.12, 'lowpass', 880, 180, 2.2, 0.34, 0.14)
+        this.tone(330, 660, 0.28, 'triangle', 0.12, 0.18)
+        this.tone(495, 990, 0.32, 'sine', 0.09, 0.24)
+        this.vibrate([45, 22, 85])
+        break
+      }
+      case 'SWORD_DRAW': {
+        this.noise(0.22, 'highpass', 1800, 4200, 3.0, 0.24)
+        this.tone(2200, 3800, 0.2, 'sine', 0.065)
+        this.tone(1100, 1860, 0.16, 'triangle', 0.045, 0.03)
+        this.vibrate([20, 16, 20])
+        break
+      }
+      case 'SWORD_SURGE': {
+        this.tone(980, 260, 0.42, 'sawtooth', 0.12)
+        this.tone(1470, 520, 0.36, 'sine', 0.09, 0.04)
+        this.noise(0.32, 'bandpass', 2800, 520, 3.2, 0.22)
+        this.vibrate([35, 18, 55])
+        break
+      }
+      case 'REVOLVER_OPEN': {
+        this.noise(0.03, 'bandpass', 2400, 1200, 5, 0.22)
+        this.tone(320, 140, 0.09, 'triangle', 0.14, 0.03)
+        this.vibrate([18, 15, 28])
+        break
+      }
+      case 'REVOLVER_CLOSE': {
+        this.noise(0.055, 'lowpass', 1200, 280, 3.2, 0.36)
+        this.tone(320, 90, 0.11, 'sawtooth', 0.16)
+        this.noise(0.025, 'highpass', 2600, 3800, 4, 0.16, 0.02)
+        this.vibrate([35, 18, 22])
+        break
+      }
+      case 'REVOLVER_LOAD': {
+        this.tone(1600, 2100, 0.055, 'sine', 0.09)
+        this.tone(2900, 2400, 0.08, 'triangle', 0.07, 0.04)
+        this.noise(0.028, 'bandpass', 3000, 1800, 5, 0.14, 0.02)
+        this.vibrate(14)
+        break
+      }
+      case 'REVOLVER_EJECT': {
+        const shells = Math.min(6, Math.max(1, event.count))
+        for (let i = 0; i < shells; i++) {
+          const base = 3200 + Math.random() * 1600
+          const d = i * 0.065 + Math.random() * 0.02
+          this.tone(base, base * 0.96, 0.09, 'sine', 0.06, d)
+          this.tone(base * 1.38, base * 1.32, 0.06, 'sine', 0.04, d + 0.015)
+        }
+        this.noise(0.08, 'highpass', 1800, 3200, 3, 0.18)
+        this.vibrate([16, 20, 16])
+        break
+      }
+      case 'REVOLVER_SPIN_TICK': {
+        this.noise(0.012, 'bandpass', 3400, 2400, 7, 0.2)
+        this.tone(1280, 920, 0.015, 'triangle', 0.05)
+        this.vibrate(6)
+        break
+      }
+      case 'REVOLVER_FIRE': {
+        // Punchy magnum cannon blast
+        this.tone(150, 32, 0.28, 'sawtooth', 0.34)
+        this.noise(0.32, 'lowpass', 2400, 180, 1.1, 0.48)
+        this.noise(0.14, 'highpass', 1400, 4200, 1.5, 0.34)
+        this.tone(620, 240, 0.22, 'triangle', 0.09, 0.03)
+        this.vibrate([95, 25, 45])
+        break
+      }
+      case 'REVOLVER_DRY_FIRE': {
+        this.noise(0.018, 'highpass', 2100, 3400, 4, 0.24)
+        this.tone(820, 420, 0.032, 'square', 0.06)
+        this.vibrate(14)
+        break
+      }
     }
   }
 
@@ -330,19 +420,20 @@ export class SoundEngine {
     if (this.muted || !this.ctx || this.ctx.state !== 'running') return
     const now = this.ctx.currentTime
 
-    // Continuous reactor/turbine hum
+    // Continuous reactor/turbine hum modulated by engineRpm (so shifting gears pitches sound!)
     if (this.humOsc && this.humSubOsc && this.humFilter && this.humGain) {
       let targetGain = 0
       let targetFreq = 44
       let targetFilter = 95
+      const rpmRatio = Math.max(0, Math.min(1, state.gearbox.engineRpm / 9000))
       if (state.powerState === 'ACTIVE') {
-        targetGain = 0.065 + (state.rpm / 100) * 0.075
-        targetFreq = 48 + state.rpm * 0.72
-        targetFilter = 120 + state.rpm * 4.2
+        targetGain = 0.06 + rpmRatio * 0.085
+        targetFreq = 44 + rpmRatio * 88
+        targetFilter = 115 + rpmRatio * 480
       } else if (state.powerState === 'OVERDRIVE') {
         targetGain = 0.145
-        targetFreq = 112 + Math.sin(now * 28) * 6
-        targetFilter = 620
+        targetFreq = 118 + Math.sin(now * 28) * 6
+        targetFilter = 640
       } else if (state.powerState === 'READY') {
         targetGain = 0.036
         targetFreq = 52

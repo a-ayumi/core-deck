@@ -1,6 +1,14 @@
 import { SoundEngine } from './audio/soundEngine.ts'
 import { CockpitEngine } from './core/engine.ts'
-import type { CockpitEvent, CockpitState, CoreId, QualityMode, ShiftGate } from './core/types.ts'
+import type {
+  CockpitEvent,
+  CockpitState,
+  CoreId,
+  DeckView,
+  GearPosition,
+  QualityMode,
+  ShiftGate,
+} from './core/types.ts'
 import { CockpitScene } from './scene/cockpitScene.ts'
 import { CockpitInteraction } from './scene/interaction.ts'
 
@@ -9,6 +17,8 @@ const statusPill = document.getElementById('status-pill')!
 const guideStrip = document.getElementById('guide-strip')!
 const eventToast = document.getElementById('event-toast')!
 
+const btnDeck = document.getElementById('btn-deck') as HTMLButtonElement
+const deckEdgeTab = document.getElementById('deck-edge-tab') as HTMLButtonElement
 const btnGuide = document.getElementById('btn-guide') as HTMLButtonElement
 const btnRepair = document.getElementById('btn-repair') as HTMLButtonElement
 const btnShutdown = document.getElementById('btn-shutdown') as HTMLButtonElement
@@ -62,6 +72,26 @@ function eventLabel(ev: CockpitEvent): string | null {
       return ev.connected ? 'POWER CABLE CONNECTED' : 'CABLE DISCONNECTED'
     case 'SHUTDOWN':
       return 'COLD SHUTDOWN'
+    case 'GEAR_SHIFT':
+      return `GEAR: ${ev.gear}`
+    case 'SWORD_LOCK':
+      return 'BLADE LOCKED // IGNITION!'
+    case 'SWORD_DRAW':
+      return 'BLADE DRAWN'
+    case 'SWORD_SURGE':
+      return 'BLADE SURGE!'
+    case 'REVOLVER_OPEN':
+      return 'CYLINDER SWUNG OPEN'
+    case 'REVOLVER_CLOSE':
+      return 'CYLINDER LOCKED SHUT'
+    case 'REVOLVER_LOAD':
+      return `ROUND LOADED (${ev.loadedCount}/6)`
+    case 'REVOLVER_EJECT':
+      return `EJECTED ${ev.count} SHELL${ev.count > 1 ? 'S' : ''}`
+    case 'REVOLVER_FIRE':
+      return `BANG! (${ev.remaining}/6 LEFT)`
+    case 'REVOLVER_DRY_FIRE':
+      return 'CLICK // EMPTY CHAMBER'
     default:
       return null
   }
@@ -77,6 +107,24 @@ engine.onEvent((ev, state) => {
 new CockpitInteraction(scene, engine, () => {
   sound.unlock()
 })
+
+function syncDeckButtons(): void {
+  const isArms = scene.getDeck() === 'arms'
+  btnDeck.textContent = isArms ? 'MAIN' : 'ARMS'
+  btnDeck.classList.toggle('arms-active', isArms)
+  deckEdgeTab.textContent = isArms ? '◂ MAIN' : 'ARMS ▸'
+  deckEdgeTab.classList.toggle('arms-active', isArms)
+}
+
+function toggleDeck(): void {
+  sound.unlock()
+  const next: DeckView = scene.getDeck() === 'main' ? 'arms' : 'main'
+  scene.setDeck(next)
+  syncDeckButtons()
+}
+
+btnDeck.addEventListener('click', toggleDeck)
+deckEdgeTab.addEventListener('click', toggleDeck)
 
 btnGuide.addEventListener('click', () => {
   sound.unlock()
@@ -129,12 +177,19 @@ function syncHud(state: Readonly<CockpitState>): void {
         : state.powerState
   if (statusPill.textContent !== pillText) statusPill.textContent = pillText
 
-  if (guideStrip.textContent !== state.guideHint) {
-    guideStrip.textContent = state.guideHint
+  const hintText =
+    !scene.isWide() && scene.getDeck() === 'arms'
+      ? 'Hゲート変速 ・ 剣を差してロック ・ 開→装填→閉→FIRE'
+      : state.guideHint
+  if (guideStrip.textContent !== hintText) {
+    guideStrip.textContent = hintText
   }
 }
 
-window.addEventListener('resize', () => scene.resize())
+window.addEventListener('resize', () => {
+  scene.resize()
+  syncDeckButtons()
+})
 
 // Prevent pinch/double-tap zoom on iOS/mobile browsers
 document.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false })
@@ -172,6 +227,8 @@ declare global {
       coldStartSequence: (coreId?: CoreId) => Readonly<CockpitState>
       setQuality: (q: QualityMode) => void
       setMuted: (m: boolean) => void
+      setDeck: (deck: DeckView, instant?: boolean) => void
+      getDeck: () => DeckView
       toggle: (idx: number, val?: boolean) => void
       insertCore: (id: CoreId) => boolean
       lockCore: (locked: boolean) => boolean
@@ -182,6 +239,15 @@ declare global {
       setIgnition: (on: boolean) => boolean
       setThrottle: (l: number, r: number) => void
       setShift: (gate: ShiftGate) => void
+      setGear: (gear: GearPosition) => void
+      insertSword: () => void
+      drawSword: () => void
+      swordSurge: () => void
+      setRevolverOpen: (open: boolean) => void
+      loadRevolver: () => boolean
+      ejectRevolver: () => number
+      spinRevolver: (rad: number) => void
+      fireRevolver: () => boolean
       hitGlass: () => void
       pressOverride: () => boolean
       repairGlass: () => void
@@ -222,6 +288,13 @@ window.__coreDeck = {
     btnSfx.textContent = m ? 'MUTE' : 'SFX'
     btnSfx.classList.toggle('muted', m)
   },
+  setDeck: (deck: DeckView, instant = true) => {
+    scene.setDeck(deck, instant)
+    syncDeckButtons()
+    scene.update(0.016, engine.getState())
+    syncHud(engine.getState())
+  },
+  getDeck: () => scene.getDeck(),
   toggle: (idx: number, val?: boolean) => {
     if (val === undefined) engine.flipToggle(idx)
     else engine.setToggle(idx, val)
@@ -235,6 +308,15 @@ window.__coreDeck = {
   setIgnition: (on: boolean) => engine.setIgnition(on),
   setThrottle: (l: number, r: number) => engine.setThrottle(l, r),
   setShift: (gate: ShiftGate) => engine.setShiftGate(gate),
+  setGear: (gear: GearPosition) => engine.setGear(gear),
+  insertSword: () => engine.insertSword(),
+  drawSword: () => engine.drawSword(),
+  swordSurge: () => engine.triggerSwordSurge(),
+  setRevolverOpen: (open: boolean) => engine.setRevolverOpen(open),
+  loadRevolver: () => engine.loadRevolverRound(),
+  ejectRevolver: () => engine.ejectRevolverShells(),
+  spinRevolver: (rad: number) => engine.spinRevolver(rad),
+  fireRevolver: () => engine.fireRevolver(),
   hitGlass: () => engine.hitGlass(),
   pressOverride: () => engine.pressOverride(),
   repairGlass: () => engine.repairGlass(),

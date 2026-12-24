@@ -535,4 +535,267 @@ export class DynamicDisplay {
 
     this.texture.needsUpdate = true
   }
+
+  updateArmsHUD(state: Readonly<CockpitState>, time: number): void {
+    const ctx = this.ctx
+    const w = this.canvas.width
+    const h = this.canvas.height
+    ctx.clearRect(0, 0, w, h)
+
+    const core = state.coreSlot.insertedCoreId ? CORES[state.coreSlot.insertedCoreId] : null
+    const surge = state.sword.surgeTimer > 0
+    const revFlash = state.revolver.muzzleFlash > 0.1
+    const baseColor = revFlash
+      ? '#ff8533'
+      : surge
+        ? '#52ffea'
+        : state.powerState === 'OVERDRIVE'
+          ? '#ff4048'
+          : core
+            ? core.primaryHex
+            : '#38e8ff'
+
+    // Subtle outer frame
+    ctx.strokeStyle = baseColor
+    ctx.globalAlpha = state.powerState === 'DARK' ? 0.35 : 0.85
+    ctx.lineWidth = 2
+    ctx.beginPath()
+    ctx.moveTo(16, 42); ctx.lineTo(16, 16); ctx.lineTo(54, 16)
+    ctx.moveTo(w - 16, 42); ctx.lineTo(w - 16, 16); ctx.lineTo(w - 54, 16)
+    ctx.moveTo(16, h - 42); ctx.lineTo(16, h - 16); ctx.lineTo(54, h - 16)
+    ctx.moveTo(w - 16, h - 42); ctx.lineTo(w - 16, h - 16); ctx.lineTo(w - 54, h - 16)
+    ctx.stroke()
+    ctx.globalAlpha = 1
+
+    // Left third: Semi-circular tachometer & bold gear readout
+    const tx = 98
+    const ty = 138
+    const tr = 66
+    const startA = Math.PI * 0.78
+    const span = Math.PI * 1.44
+    ctx.strokeStyle = 'rgba(70,95,115,0.55)'
+    ctx.lineWidth = 9
+    ctx.beginPath()
+    ctx.arc(tx, ty, tr, startA, startA + span)
+    ctx.stroke()
+
+    // Redline segment
+    ctx.strokeStyle = '#ff3d47'
+    ctx.beginPath()
+    ctx.arc(tx, ty, tr, startA + span * 0.78, startA + span)
+    ctx.stroke()
+
+    // Live RPM arc
+    const rpmFrac = Math.max(0, Math.min(1, state.gearbox.engineRpm / 9000))
+    ctx.strokeStyle = rpmFrac > 0.78 ? '#ff444f' : baseColor
+    ctx.lineWidth = 9
+    ctx.beginPath()
+    ctx.arc(tx, ty, tr, startA, startA + span * rpmFrac)
+    ctx.stroke()
+
+    ctx.fillStyle = state.gearbox.gear === 'R' ? '#ff6b6b' : '#ffffff'
+    ctx.font = 'bold 54px ui-monospace, monospace'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillText(state.gearbox.gear, tx, ty - 4)
+
+    ctx.fillStyle = baseColor
+    ctx.font = 'bold 14px ui-monospace, monospace'
+    ctx.fillText(`${Math.round(state.gearbox.engineRpm)} RPM`, tx, ty + 48)
+
+    // Center third: Blade Drive banner + slash graphic
+    const cx = w / 2
+    ctx.textBaseline = 'middle'
+    ctx.fillStyle = surge ? '#9afff7' : state.sword.locked ? '#42ff88' : '#b8cbd8'
+    ctx.font = 'bold 18px ui-monospace, monospace'
+    ctx.fillText(
+      surge ? 'BLADE SURGE!' : state.sword.locked ? 'BLADE LOCKED' : 'BLADE DRAWN',
+      cx,
+      82,
+    )
+
+    if (surge) {
+      ctx.save()
+      ctx.strokeStyle = '#7afff5'
+      ctx.lineWidth = 6 * (state.sword.surgeTimer / 1.6)
+      ctx.shadowColor = '#22e5ff'
+      ctx.shadowBlur = 16
+      ctx.beginPath()
+      ctx.moveTo(cx - 58, 178)
+      ctx.lineTo(cx + 58, 108)
+      ctx.stroke()
+      ctx.restore()
+    } else {
+      // Minimal sword silhouette icon
+      ctx.strokeStyle = state.sword.locked ? '#42ff88' : 'rgba(160,190,210,0.45)'
+      ctx.lineWidth = 3
+      ctx.beginPath()
+      ctx.moveTo(cx, 108); ctx.lineTo(cx, 168)
+      ctx.moveTo(cx - 18, 126); ctx.lineTo(cx + 18, 126)
+      ctx.stroke()
+    }
+
+    ctx.fillStyle = '#d8eaf5'
+    ctx.font = 'bold 13px ui-monospace, monospace'
+    ctx.fillText(`OUT ${Math.round(state.powerOutput)}%`, cx, 198)
+
+    // Right third: 6-Chamber Revolver Diagram
+    const rx = w - 98
+    const ry = 128
+    const ringR = 46
+    ctx.strokeStyle = state.revolver.open ? '#ffcf5c' : baseColor
+    ctx.lineWidth = 2.5
+    ctx.beginPath()
+    ctx.arc(rx, ry, ringR + 18, 0, Math.PI * 2)
+    ctx.stroke()
+
+    // Active top triangle indicator
+    ctx.fillStyle = '#ffe066'
+    ctx.beginPath()
+    ctx.moveTo(rx, ry - ringR - 14)
+    ctx.lineTo(rx - 7, ry - ringR - 25)
+    ctx.lineTo(rx + 7, ry - ringR - 25)
+    ctx.closePath()
+    ctx.fill()
+
+    for (let i = 0; i < 6; i++) {
+      const a = -Math.PI / 2 + i * (Math.PI / 3) + state.revolver.cylinderAngle
+      const chX = rx + Math.cos(a) * ringR
+      const chY = ry + Math.sin(a) * ringR
+      const st = state.revolver.chambers[i]
+      ctx.beginPath()
+      ctx.arc(chX, chY, 12, 0, Math.PI * 2)
+      if (st === 'loaded') {
+        ctx.fillStyle = '#ffd166'
+        ctx.fill()
+        ctx.strokeStyle = '#fff6c2'
+      } else if (st === 'spent') {
+        ctx.fillStyle = '#5a3a28'
+        ctx.fill()
+        ctx.strokeStyle = '#b06d44'
+      } else {
+        ctx.fillStyle = 'rgba(12,18,24,0.7)'
+        ctx.fill()
+        ctx.strokeStyle = 'rgba(140,175,200,0.45)'
+      }
+      ctx.lineWidth = 2
+      ctx.stroke()
+    }
+
+    const loaded = state.revolver.chambers.filter((c) => c === 'loaded').length
+    const pulse = state.revolver.open && Math.sin(time * 9) > 0
+    ctx.fillStyle = state.revolver.open
+      ? pulse
+        ? '#ffe066'
+        : '#ffaa33'
+      : loaded > 0
+        ? '#42ff88'
+        : '#ff5c5c'
+    ctx.font = 'bold 14px ui-monospace, monospace'
+    ctx.fillText(
+      state.revolver.open ? 'CYL OPEN' : loaded > 0 ? `ARMED ${loaded}/6` : 'EMPTY',
+      rx,
+      206,
+    )
+    ctx.fillStyle = '#c8dae8'
+    ctx.font = 'bold 12px ui-monospace, monospace'
+    ctx.fillText(`SHOTS: ${state.revolver.shotsFired}`, rx, 228)
+
+    this.texture.needsUpdate = true
+  }
+}
+
+export function makeHGatePlateTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas')
+  c.width = 512
+  c.height = 512
+  const ctx = c.getContext('2d')!
+
+  // Brushed billet aluminum base
+  const grad = ctx.createLinearGradient(0, 0, 512, 512)
+  grad.addColorStop(0, '#cfd8e3')
+  grad.addColorStop(0.5, '#9eaab8')
+  grad.addColorStop(1, '#7c8897')
+  ctx.fillStyle = grad
+  ctx.fillRect(0, 0, 512, 512)
+
+  for (let i = 0; i < 1200; i++) {
+    const y = Math.random() * 512
+    const x = Math.random() * 512
+    const w = 30 + Math.random() * 140
+    ctx.fillStyle = Math.random() > 0.5 ? 'rgba(255,255,255,0.08)' : 'rgba(20,25,35,0.07)'
+    ctx.fillRect(x, y, w, 1.5)
+  }
+
+  // Dark bezel border + corner hex bolts
+  ctx.strokeStyle = '#252c36'
+  ctx.lineWidth = 18
+  ctx.strokeRect(9, 9, 494, 494)
+
+  const bolts = [
+    [40, 40], [472, 40], [40, 472], [472, 472],
+  ]
+  for (const [bx, by] of bolts) {
+    ctx.fillStyle = '#2a323d'
+    ctx.beginPath()
+    ctx.arc(bx, by, 14, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.fillStyle = '#687585'
+    ctx.beginPath()
+    ctx.arc(bx - 2, by - 2, 8, 0, Math.PI * 2)
+    ctx.fill()
+  }
+
+  // Recessed H-pattern dark channel guides
+  const cols = [128, 256, 384]
+  ctx.strokeStyle = '#151920'
+  ctx.lineCap = 'round'
+  ctx.lineWidth = 38
+  // Horizontal crossbar (N)
+  ctx.beginPath()
+  ctx.moveTo(cols[0], 256)
+  ctx.lineTo(cols[2], 256)
+  ctx.stroke()
+  // Three vertical lanes
+  for (const cx of cols) {
+    ctx.beginPath()
+    ctx.moveTo(cx, 118)
+    ctx.lineTo(cx, 394)
+    ctx.stroke()
+  }
+
+  // Inner subtle highlight bevel
+  ctx.strokeStyle = '#364150'
+  ctx.lineWidth = 8
+  ctx.beginPath()
+  ctx.moveTo(cols[0], 256)
+  ctx.lineTo(cols[2], 256)
+  ctx.stroke()
+  for (const cx of cols) {
+    ctx.beginPath()
+    ctx.moveTo(cx, 118)
+    ctx.lineTo(cx, 394)
+    ctx.stroke()
+  }
+
+  // Engraved labels: 1 / 3 / 5 top, 2 / 4 / R bottom, N center
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.font = 'bold 54px ui-monospace, monospace'
+  const labels: Array<[string, number, number, string]> = [
+    ['1', cols[0], 72, '#161b22'],
+    ['3', cols[1], 72, '#161b22'],
+    ['5', cols[2], 72, '#b01e26'],
+    ['2', cols[0], 442, '#161b22'],
+    ['4', cols[1], 442, '#161b22'],
+    ['R', cols[2], 442, '#c81e24'],
+  ]
+  for (const [txt, lx, ly, col] of labels) {
+    ctx.fillStyle = col
+    ctx.fillText(txt, lx, ly)
+  }
+
+  const tex = new THREE.CanvasTexture(c)
+  tex.colorSpace = THREE.SRGBColorSpace
+  return tex
 }

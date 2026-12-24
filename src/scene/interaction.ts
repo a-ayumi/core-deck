@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import type { CockpitEngine } from '../core/engine.ts'
 import type { CoreId } from '../core/types.ts'
+import { ArmsDeck } from './armsDeck.ts'
 import type { CockpitScene } from './cockpitScene.ts'
 
 interface ActivePointer {
@@ -17,6 +18,7 @@ interface ActivePointer {
 export class CockpitInteraction {
   private raycaster = new THREE.Raycaster()
   private ndc = new THREE.Vector2()
+  private tmpVec = new THREE.Vector3()
   private pointers = new Map<number, ActivePointer>()
   private scene: CockpitScene
   private engine: CockpitEngine
@@ -35,7 +37,7 @@ export class CockpitInteraction {
     window.addEventListener('pointercancel', this.onUp)
   }
 
-  private hitTest(clientX: number, clientY: number): string | null {
+  private hitResult(clientX: number, clientY: number): { id: string; point: THREE.Vector3 } | null {
     const rect = this.el.getBoundingClientRect()
     this.ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1
     this.ndc.y = -((clientY - rect.top) / rect.height) * 2 + 1
@@ -43,13 +45,38 @@ export class CockpitInteraction {
     const hits = this.raycaster.intersectObjects(this.scene.hitTargets, false)
     if (hits.length === 0) return null
     const id = hits[0].object.userData.controlId
-    return typeof id === 'string' ? id : null
+    return typeof id === 'string' ? { id, point: hits[0].point } : null
+  }
+
+  private hitTest(clientX: number, clientY: number): string | null {
+    return this.hitResult(clientX, clientY)?.id ?? null
+  }
+
+  private worldToGearLocal(clientX: number, clientY: number): { lx: number; ly: number } {
+    const hit = this.hitResult(clientX, clientY)
+    if (hit && hit.id === 'gear-stick') {
+      this.tmpVec.copy(hit.point)
+      this.scene.armsDeck.gearGateLocal.worldToLocal(this.tmpVec)
+      return { lx: this.tmpVec.x, ly: this.tmpVec.y }
+    }
+    // Project ray onto the H-gate plane (z=0.21) if finger drifted outside hitbox
+    const rect = this.el.getBoundingClientRect()
+    this.ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1
+    this.ndc.y = -((clientY - rect.top) / rect.height) * 2 + 1
+    this.raycaster.setFromCamera(this.ndc, this.scene.camera)
+    const plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -0.25)
+    if (this.raycaster.ray.intersectPlane(plane, this.tmpVec)) {
+      this.scene.armsDeck.gearGateLocal.worldToLocal(this.tmpVec)
+      return { lx: this.tmpVec.x, ly: this.tmpVec.y }
+    }
+    return { lx: 0, ly: 0 }
   }
 
   private onDown = (e: PointerEvent): void => {
     this.onFirstGesture()
-    const controlId = this.hitTest(e.clientX, e.clientY)
-    if (!controlId) return
+    const hit = this.hitResult(e.clientX, e.clientY)
+    if (!hit) return
+    const controlId = hit.id
 
     e.preventDefault()
     try {
@@ -63,6 +90,7 @@ export class CockpitInteraction {
     if (controlId === 'throttle:L') initialVal = s.throttleL
     else if (controlId === 'throttle:R') initialVal = s.throttleR
     else if (controlId === 'pressure') initialVal = s.pressure.value
+    else if (controlId === 'sword') initialVal = s.sword.depth
 
     const swipedToggles = new Set<number>()
     if (controlId.startsWith('toggle:')) {
@@ -96,6 +124,12 @@ export class CockpitInteraction {
           this.engine.setCoreLocked(false)
         }
       }
+    } else if (controlId === 'revolver-swing') {
+      this.engine.toggleRevolverOpen()
+    } else if (controlId === 'revolver-ammo') {
+      this.engine.loadRevolverRound()
+    } else if (controlId === 'revolver-fire') {
+      this.engine.fireRevolver()
     }
 
     this.pointers.set(e.pointerId, {
@@ -152,6 +186,19 @@ export class CockpitInteraction {
     } else if (p.controlId === 'vent') {
       const pull = Math.max(0, Math.min(1, (e.clientY - p.startY) / 60))
       this.engine.setVentPull(pull)
+    } else if (p.controlId === 'gear-stick') {
+      if (p.movedDist > 8) {
+        const { lx, ly } = this.worldToGearLocal(e.clientX, e.clientY)
+        const { nx, ny } = ArmsDeck.getGearNorm(lx, ly)
+        this.engine.dragGearStick(nx, ny)
+      }
+    } else if (p.controlId === 'sword') {
+      if (p.movedDist > 10) {
+        const dragDelta = (e.clientY - p.startY) / 130
+        this.engine.setSwordDrag(p.initialVal + dragDelta)
+      }
+    } else if (p.controlId === 'revolver-cylinder') {
+      this.engine.spinRevolver((dx - dy * 0.7) * 0.045)
     }
   }
 
@@ -180,11 +227,9 @@ export class CockpitInteraction {
         if (Math.abs(dy) > 18) this.engine.stepShiftGate(dy < 0 ? 1 : -1)
       }
     } else if (p.controlId === 'dial' && isTap) {
-      // Friendly tap nudge toward lock or slight step
       const s = this.engine.getState()
       this.engine.setDialFreq((s.dial.freq + 0.08) % 1)
     } else if (p.controlId === 'crank' && isTap) {
-      // Tap gives a brisk quarter-turn spin
       this.engine.spinCrank(Math.PI * 0.75)
     } else if (p.controlId === 'throttle:L' && isTap) {
       const s = this.engine.getState()
@@ -194,6 +239,29 @@ export class CockpitInteraction {
       this.engine.setThrottle(s.throttleL, s.throttleR < 0.5 ? 0.8 : 0)
     } else if (p.controlId === 'pressure' && isTap) {
       this.engine.setPressure(0.65)
+    } else if (p.controlId === 'gear-stick') {
+      if (isTap) {
+        const { lx, ly } = this.worldToGearLocal(e.clientX, e.clientY)
+        const gear = ArmsDeck.resolveGearFromLocalPoint(lx, ly)
+        this.engine.setGear(gear)
+      } else {
+        this.engine.releaseGearStick()
+      }
+    } else if (p.controlId === 'sword') {
+      if (isTap) {
+        const s = this.engine.getState()
+        if (s.sword.locked) this.engine.drawSword()
+        else this.engine.insertSword()
+      } else {
+        this.engine.releaseSwordDrag()
+      }
+    } else if (p.controlId === 'revolver-cylinder' && isTap) {
+      const s = this.engine.getState()
+      if (s.revolver.open) {
+        this.engine.loadRevolverRound()
+      } else {
+        this.engine.spinRevolver(1)
+      }
     }
   }
 

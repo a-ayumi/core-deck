@@ -150,6 +150,7 @@ body {
   border-radius: 3px;
   cursor: pointer;
   touch-action: manipulation;
+  white-space: nowrap;
 }
 
 .hud-btn:active {
@@ -210,4 +211,59 @@ body {
 
 .event-toast.hidden {
   display: none;
+}
+
+.hud-btn.deck-btn {
+  border-color: rgba(255, 207, 92, 0.7);
+  color: #ffe394;
+}
+
+.hud-btn.deck-btn.arms-active {
+  background: rgba(255, 207, 92, 0.18);
+  color: #fff2bd;
+}
+
+.deck-edge-tab {
+  display: none;
+  position: absolute;
+  top: 50%;
+  right: 0;
+  transform: translateY(-50%);
+  z-index: 11;
+  appearance: none;
+  border: 1px solid rgba(255, 207, 92, 0.7);
+  border-right: none;
+  border-radius: 6px 0 0 6px;
+  background: rgba(16, 22, 31, 0.88);
+  color: #ffe082;
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  padding: 10px 5px;
+  writing-mode: vertical-rl;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.deck-edge-tab.arms-active {
+  right: auto;
+  left: 0;
+  border-right: 1px solid rgba(34, 229, 255, 0.7);
+  border-left: none;
+  border-radius: 0 6px 6px 0;
+  color: #79f2ff;
+}
+
+@media (max-width: 760px) {
+  .deck-edge-tab {
+    display: block;
+  }
+}
+
+@media (min-aspect-ratio: 105/100) {
+  .hud-btn.deck-btn,
+  .deck-edge-tab {
+    display: none;
+  }
 }
