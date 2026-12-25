@@ -7,6 +7,7 @@ import {
   DEFAULT_TARGET_FREQ,
   DIAL_LOCK_TOLERANCE,
   GEAR_POSITIONS,
+  HATCH_SPEED,
   LOCK_LEVER_SPEED,
   MAX_GLASS_CRACKS,
   OVERDRIVE_DURATION,
@@ -75,6 +76,11 @@ export class CockpitEngine {
   constructor() {
     this.state = {
       powerState: 'DARK',
+      hatch: {
+        open: false,
+        progress: 0,
+        wheelAngle: 0,
+      },
       toggles: [false, false, false, false],
       safetyCoverOpen: false,
       ignitionToggle: false,
@@ -870,7 +876,27 @@ export class CockpitEngine {
     this.recomputeStatus()
   }
 
+  setHatchOpen(open: boolean, instant = false): void {
+    const changed = this.state.hatch.open !== open
+    this.state.hatch.open = open
+    if (instant) {
+      this.state.hatch.progress = open ? 1 : 0
+      this.state.hatch.wheelAngle = open ? Math.PI * 1.5 : 0
+    }
+    if (changed) {
+      this.emit({ type: open ? 'HATCH_OPEN' : 'HATCH_CLOSE' })
+    }
+    this.recomputeStatus()
+  }
+
+  toggleHatch(): boolean {
+    const next = !this.state.hatch.open
+    this.setHatchOpen(next)
+    return next
+  }
+
   coldStartSequence(coreId: CoreId = 'aether'): void {
+    this.setHatchOpen(true, true)
     this.state.maintenance.cableConnected = true
     this.state.maintenance.fuseBlown = false
     this.state.maintenance.fusePulled = false
@@ -890,6 +916,12 @@ export class CockpitEngine {
   update(rawDt: number): void {
     const dt = clamp(rawDt, 0, 0.1)
     const s = this.state
+
+    // Clamshell blast door hatch smooth animation & lock handwheel spin
+    const hatchTarget = s.hatch.open ? 1 : 0
+    s.hatch.progress += clamp(hatchTarget - s.hatch.progress, -HATCH_SPEED * dt, HATCH_SPEED * dt)
+    const wheelTarget = s.hatch.open ? Math.PI * 1.5 : 0
+    s.hatch.wheelAngle += (wheelTarget - s.hatch.wheelAngle) * Math.min(1, dt * 6.5)
 
     // Core lock lever smooth animation
     const lockTarget = s.coreSlot.locked ? 1 : 0
@@ -1151,16 +1183,18 @@ export class CockpitEngine {
     }
 
     // Concise Japanese guide hint for current step
-    if (s.powerState === 'FAULT') {
+    if (!s.hatch.open) {
+      s.guideHint = '中央ロックをタップして観音開きコックピットを展開！'
+    } else if (s.powerState === 'FAULT') {
       if (s.maintenance.fusePulled) {
         s.guideHint = '復旧: ヒューズ端子をタップして予備ヒューズを装填'
       } else if (s.maintenance.fuseBlown) {
-        s.guideHint = '過負荷溶断！右のヒューズを引抜→交換＋排熱バーを引く'
+        s.guideHint = '過負荷溶断！ヒューズを引抜→交換＋排熱バーを引く'
       } else {
-        s.guideHint = '主電源ケーブル抜去！右下の赤いプラグをタップして再接続'
+        s.guideHint = '主電源ケーブル抜去！赤いプラグをタップして再接続'
       }
     } else if (s.powerState === 'DARK') {
-      s.guideHint = '① 左の「BATT」トグルを上げて主電源を投入'
+      s.guideHint = '① 左ドア(L)の「BATT」トグルを上げて主電源を投入'
     } else if (s.powerState === 'AUX') {
       if (!this.isAllTogglesOn()) {
         s.guideHint = '② 4連トグルを横になぞって全投入しよう'

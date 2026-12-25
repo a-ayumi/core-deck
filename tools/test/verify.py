@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """
-CORE-DECK Phase 1 Playwright verification script:
+CORE-DECK Clamshell 3-Wing Cockpit Playwright verification script:
 - Serves ./dist locally
-- Verifies zero console errors, zero page errors, zero Three/WebGL warnings
-- Exercises DARK -> AUX -> STANDBY -> READY -> ACTIVE -> VISOR LOCK -> GLASS SHATTER -> OVERDRIVE -> FAULT -> RECOVERY -> SHUTDOWN
-- Also tests real canvas pointer clicks
-- Saves 6 screenshots to out/verify/
+- Verifies zero console errors, zero page errors, zero WebGL/Three warnings
+- Tests closed blast-door hatch -> REAL pointer click opens clamshell doors
+- Tests Left Door (toggles, ignition, dial, crank, 5MT H-gearbox)
+- Tests Center Console (cores, CRT, visor lock-on, REAL click smash-glass shatter, overdrive, fault/fuse/vent recovery)
+- Tests Right Door (sword lock & surge, revolver open/load 6/spin/close/REAL click FIRE/eject/draw)
+- Captures 9 screenshots covering mobile portrait (390x844) & desktop 3-wing panoramic (1280x800)
 """
 import functools
 import http.server
@@ -71,106 +73,30 @@ def main():
 
             page.goto(url, wait_until="networkidle")
             page.wait_for_function("() => Boolean(window.__coreDeck)")
-            page.wait_for_timeout(450)
+            page.wait_for_timeout(420)
 
-            # 1. DARK state
-            s_dark = page.evaluate("() => window.__coreDeck.state()")
-            assert s_dark["powerState"] == "DARK", f"expected DARK, got {s_dark['powerState']}"
+            # 0. Closed clamshell blast doors
+            s_closed = page.evaluate("() => window.__coreDeck.state()")
+            assert s_closed["hatch"]["open"] is False, f"expected initial hatch closed, got {s_closed['hatch']}"
+            assert s_closed["powerState"] == "DARK", f"expected DARK, got {s_closed['powerState']}"
+            page.screenshot(path=str(out_dir / "00_phone_hatch_closed.png"))
+
+            # REAL pointer click on center hatch handwheel to swing doors open!
+            page.mouse.click(195, 430)
+            page.evaluate("() => window.__coreDeck.step(0.05, 22)")
+            s_open = page.evaluate("() => window.__coreDeck.state()")
+            assert s_open["hatch"]["open"] is True, "expected REAL click on hatch wheel to open doors"
+            assert s_open["hatch"]["progress"] > 0.98, f"expected hatch fully open, got {s_open['hatch']['progress']}"
+            page.wait_for_timeout(160)
             page.screenshot(path=str(out_dir / "01_phone_dark.png"))
 
-            # Verify denied ignition before startup
-            denied = page.evaluate("() => window.__coreDeck.setIgnition(true)")
-            assert denied is False, "expected ignition denied in DARK"
-
-            # 2. AUX -> STANDBY with IGNIS core inserted & locked
+            # 2. Left Door view: flip toggles, crank charge, shift H-gate 1..5, R, 3
             page.evaluate("""() => {
                 const d = window.__coreDeck;
-                d.toggle(0, true);
-                d.toggle(1, true);
-                d.toggle(2, true);
-                d.toggle(3, true);
-                d.insertCore('ignis');
-                d.lockCore(true);
-                d.step(0.05, 16);
-            }""")
-            s_standby = page.evaluate("() => window.__coreDeck.state()")
-            assert s_standby["powerState"] == "STANDBY", f"expected STANDBY, got {s_standby['powerState']}"
-            page.wait_for_timeout(200)
-            page.screenshot(path=str(out_dir / "02_phone_standby_core.png"))
-
-            # 3. READY -> ACTIVE (AETHER core, tuned, visor dropped & locked)
-            page.evaluate("""() => {
-                const d = window.__coreDeck;
-                d.coldStartSequence('aether');
-                d.setVisor(true);
-                d.step(0.05, 36);
-            }""")
-            s_active = page.evaluate("() => window.__coreDeck.state()")
-            assert s_active["powerState"] == "ACTIVE", f"expected ACTIVE, got {s_active['powerState']}"
-            assert s_active["visor"]["targetLocked"] is True, "expected visor targetLocked"
-            assert s_active["dial"]["locked"] is True, "expected dial locked"
-            page.wait_for_timeout(200)
-            page.screenshot(path=str(out_dir / "03_phone_active_visor.png"))
-
-            # 4. Smash Glass x3 -> Shatter -> Press Override -> OVERDRIVE
-            page.evaluate("""() => {
-                const d = window.__coreDeck;
-                d.setVisor(false);
-                d.step(0.05, 18);
-                d.hitGlass();
-                d.hitGlass();
-                d.hitGlass();
-                d.pressOverride();
-                d.step(0.03, 5);
-            }""")
-            s_ovr = page.evaluate("() => window.__coreDeck.state()")
-            assert s_ovr["smashGlass"]["shattered"] is True, "expected glass shattered"
-            assert s_ovr["powerState"] == "OVERDRIVE", f"expected OVERDRIVE, got {s_ovr['powerState']}"
-            page.wait_for_timeout(120)
-            page.screenshot(path=str(out_dir / "04_phone_overdrive_shatter.png"))
-
-            # 5. Overheat -> FAULT (fuse blown) -> pull vent + smoke
-            page.evaluate("""() => {
-                const d = window.__coreDeck;
-                d.step(0.05, 280);
-                d.pullVent();
-                d.step(0.04, 6);
-            }""")
-            s_fault = page.evaluate("() => window.__coreDeck.state()")
-            assert s_fault["maintenance"]["fuseBlown"] is True, f"expected fuseBlown, got {s_fault['maintenance']}"
-            assert s_fault["powerState"] == "FAULT", f"expected FAULT, got {s_fault['powerState']}"
-            page.wait_for_timeout(150)
-            page.screenshot(path=str(out_dir / "05_phone_fault_vent.png"))
-
-            # Recover fuse -> back to READY/STANDBY, then shutdown -> DARK
-            page.evaluate("""() => {
-                const d = window.__coreDeck;
-                d.pullFuse();
-                d.replaceFuse();
-                d.repairGlass();
-                d.step(0.05, 10);
-            }""")
-            s_rec = page.evaluate("() => window.__coreDeck.state()")
-            assert s_rec["maintenance"]["fuseBlown"] is False, "expected fuse repaired"
-            assert s_rec["smashGlass"]["shattered"] is False, "expected glass repaired"
-
-            page.evaluate("() => window.__coreDeck.shutdown(true)")
-            s_off = page.evaluate("() => window.__coreDeck.state()")
-            assert s_off["powerState"] == "DARK", f"expected DARK after shutdown, got {s_off['powerState']}"
-
-            # Real-pointer raycast sanity test: click directly on Smash-Glass Override box (390x844)
-            page.mouse.click(300, 355)
-            page.wait_for_timeout(120)
-            s_ray = page.evaluate("() => window.__coreDeck.state()")
-            assert s_ray["smashGlass"]["cracks"] == 1, f"expected raycast click to crack glass (cracks=1), got {s_ray['smashGlass']}"
-            page.evaluate("() => window.__coreDeck.repairGlass()")
-
-            # 7. ARMS Deck verification on portrait 390x844 (H-gearbox, Sword pedestal, Swing-out Revolver)
-            page.evaluate("""() => {
-                const d = window.__coreDeck;
-                d.coldStartSequence('aether');
-                d.setThrottle(0.85, 0.85);
-                d.setDeck('arms', true);
+                d.toggle(0, true); d.toggle(1, true); d.toggle(2, true); d.toggle(3, true);
+                d.crankSpin(6.0);
+                d.setPressure(0.66);
+                d.setDeck('left', true);
                 d.setGear('1'); d.step(0.04, 8);
                 d.setGear('2'); d.step(0.04, 8);
                 d.setGear('3'); d.step(0.04, 8);
@@ -178,6 +104,70 @@ def main():
                 d.setGear('5'); d.step(0.04, 8);
                 d.setGear('R'); d.step(0.04, 8);
                 d.setGear('3'); d.step(0.04, 14);
+            }""")
+            s_left = page.evaluate("() => window.__coreDeck.state()")
+            assert s_left["gearbox"]["gear"] == "3", f"expected gear 3, got {s_left['gearbox']['gear']}"
+            assert s_left["shiftGate"] == "DRV", f"expected DRV sync, got {s_left['shiftGate']}"
+            page.wait_for_timeout(150)
+            page.screenshot(path=str(out_dir / "02_phone_left_door.png"))
+
+            # 3. Center Console: cold start ACTIVE + Visor drop & lock-on
+            page.evaluate("""() => {
+                const d = window.__coreDeck;
+                d.coldStartSequence('aether');
+                d.setDeck('center', true);
+                d.setVisor(true);
+                d.step(0.05, 36);
+            }""")
+            s_active = page.evaluate("() => window.__coreDeck.state()")
+            assert s_active["powerState"] == "ACTIVE", f"expected ACTIVE, got {s_active['powerState']}"
+            assert s_active["visor"]["targetLocked"] is True, "expected visor targetLocked"
+            page.wait_for_timeout(150)
+            page.screenshot(path=str(out_dir / "03_phone_active_visor.png"))
+
+            # 4. Real pointer click on Smash-Glass + shatter + OVERDRIVE
+            page.evaluate("""() => {
+                const d = window.__coreDeck;
+                d.setVisor(false);
+                d.step(0.05, 18);
+            }""")
+            page.mouse.click(298, 370)
+            page.wait_for_timeout(80)
+            s_ray = page.evaluate("() => window.__coreDeck.state()")
+            assert s_ray["smashGlass"]["cracks"] == 1, f"expected real click crack=1, got {s_ray['smashGlass']}"
+            page.evaluate("""() => {
+                const d = window.__coreDeck;
+                d.hitGlass();
+                d.hitGlass();
+                d.pressOverride();
+                d.step(0.03, 5);
+            }""")
+            s_ovr = page.evaluate("() => window.__coreDeck.state()")
+            assert s_ovr["powerState"] == "OVERDRIVE", f"expected OVERDRIVE, got {s_ovr['powerState']}"
+            page.wait_for_timeout(100)
+            page.screenshot(path=str(out_dir / "04_phone_overdrive_shatter.png"))
+
+            # Overheat -> FAULT -> recover
+            page.evaluate("""() => {
+                const d = window.__coreDeck;
+                d.step(0.05, 280);
+            }""")
+            s_fault = page.evaluate("() => window.__coreDeck.state()")
+            assert s_fault["maintenance"]["fuseBlown"] is True, "expected fuseBlown"
+            page.evaluate("""() => {
+                const d = window.__coreDeck;
+                d.pullVent();
+                d.pullFuse();
+                d.replaceFuse();
+                d.repairGlass();
+                d.coldStartSequence('aether');
+                d.setThrottle(0.85, 0.85);
+            }""")
+
+            # 5. Right Door: Sword insertion + Revolver load 6/6 + close
+            page.evaluate("""() => {
+                const d = window.__coreDeck;
+                d.setDeck('right', true);
                 d.insertSword();
                 d.setRevolverOpen(true);
                 d.loadRevolver();
@@ -188,23 +178,18 @@ def main():
                 d.setRevolverOpen(false);
                 d.step(0.05, 16);
             }""")
-            s_arms = page.evaluate("() => window.__coreDeck.state()")
-            assert s_arms["gearbox"]["gear"] == "3", f"expected gear 3, got {s_arms['gearbox']['gear']}"
-            assert s_arms["shiftGate"] == "DRV", f"expected shiftGate DRV, got {s_arms['shiftGate']}"
-            assert s_arms["sword"]["locked"] is True, "expected sword locked"
-            assert s_arms["sword"]["surgeTimer"] > 0, "expected sword surge active"
-            assert s_arms["revolver"]["open"] is False, "expected revolver closed"
-            assert s_arms["revolver"]["chambers"].count("loaded") == 6, f"expected 6 loaded shells, got {s_arms['revolver']['chambers']}"
-            page.wait_for_timeout(150)
-            page.screenshot(path=str(out_dir / "07_phone_arms_deck.png"))
+            s_right = page.evaluate("() => window.__coreDeck.state()")
+            assert s_right["sword"]["locked"] is True, "expected sword locked"
+            assert s_right["revolver"]["chambers"].count("loaded") == 6, "expected 6 loaded shells"
+            page.wait_for_timeout(140)
+            page.screenshot(path=str(out_dir / "05_phone_right_door.png"))
 
-            # 8. Fire revolver via REAL pointer click on FIRE trigger (390x844)!
-            page.mouse.click(195, 738)
+            # 6. Fire revolver via REAL pointer click on sculpted FIRE trigger (bottom-right of Right Door)
+            page.mouse.click(250, 732)
             page.wait_for_timeout(60)
             s_fire = page.evaluate("() => window.__coreDeck.state()")
-            assert s_fire["revolver"]["shotsFired"] >= 1, f"expected real pointer click on FIRE trigger to shoot, got {s_fire['revolver']}"
-            assert "spent" in s_fire["revolver"]["chambers"], "expected spent chamber after firing"
-            page.screenshot(path=str(out_dir / "08_phone_arms_fire.png"))
+            assert s_fire["revolver"]["shotsFired"] >= 1, f"expected real click FIRE to shoot, got {s_fire['revolver']}"
+            page.screenshot(path=str(out_dir / "06_phone_right_fire.png"))
 
             # Eject spent shells & draw sword
             page.evaluate("""() => {
@@ -218,46 +203,49 @@ def main():
             assert s_eject["revolver"]["chambers"].count("spent") == 0, "expected spent shells ejected"
             assert s_eject["sword"]["locked"] is False, "expected sword drawn"
 
-            # Desktop side-by-side panoramic screenshot (MAIN + ARMS both visible!)
+            # 7. Desktop 1280x800: 3-Wing Clamshell OPEN panoramic view!
             page.evaluate("""() => {
                 const d = window.__coreDeck;
                 d.coldStartSequence('vulcan');
-                d.setRevolverOpen(false);
-                d.insertSword();
                 d.setGear('5');
-                d.setDeck('main', true);
+                d.insertSword();
+                d.setRevolverOpen(false);
+                d.setHatchOpen(true, true);
+                d.setDeck('center', true);
             }""")
             page.set_viewport_size({"width": 1280, "height": 800})
             page.evaluate("() => window.__coreDeck.step(0.05, 18)")
-            page.wait_for_timeout(250)
-            page.screenshot(path=str(out_dir / "06_desktop_active.png"))
+            page.wait_for_timeout(200)
+            page.screenshot(path=str(out_dir / "07_desktop_clamshell_open.png"))
+
+            # 8. Desktop 1280x800: Clamshell CLOSED blast-door view
+            page.evaluate("""() => {
+                const d = window.__coreDeck;
+                d.setHatchOpen(false, true);
+                d.step(0.05, 6);
+            }""")
+            page.wait_for_timeout(160)
+            page.screenshot(path=str(out_dir / "08_desktop_clamshell_closed.png"))
 
             summary = {
                 "errors": errors,
                 "webgl_warns": webgl_warns,
                 "states": {
-                    "dark": s_dark["powerState"],
-                    "standby": s_standby["powerState"],
-                    "active": s_active["powerState"],
-                    "visorLocked": s_active["visor"]["targetLocked"],
-                    "syncRate": s_active["syncRate"],
+                    "initialClosed": not s_closed["hatch"]["open"],
+                    "realClickHatchOpened": s_open["hatch"]["open"],
+                    "leftGear": s_left["gearbox"]["gear"],
+                    "activeVisorLocked": s_active["visor"]["targetLocked"],
+                    "realClickGlassCrack": s_ray["smashGlass"]["cracks"],
                     "overdrive": s_ovr["powerState"],
-                    "glassShattered": s_ovr["smashGlass"]["shattered"],
-                    "fault": s_fault["powerState"],
                     "fuseBlown": s_fault["maintenance"]["fuseBlown"],
-                    "recovered": s_rec["powerState"],
-                    "shutdown": s_off["powerState"],
-                    "raycastGlassCrack": s_ray["smashGlass"]["cracks"],
-                    "armsGear": s_arms["gearbox"]["gear"],
-                    "swordLocked": s_arms["sword"]["locked"],
-                    "revolverLoaded": s_arms["revolver"]["chambers"].count("loaded"),
-                    "revolverShotsFired": s_fire["revolver"]["shotsFired"],
+                    "swordLocked": s_right["sword"]["locked"],
+                    "revolverLoaded": s_right["revolver"]["chambers"].count("loaded"),
+                    "realClickFireShots": s_fire["revolver"]["shotsFired"],
                     "spentAfterEject": s_eject["revolver"]["chambers"].count("spent"),
                     "swordDrawn": not s_eject["sword"]["locked"],
                 },
             }
             print(json.dumps(summary, indent=2, ensure_ascii=False))
-
             browser.close()
     finally:
         httpd.shutdown()

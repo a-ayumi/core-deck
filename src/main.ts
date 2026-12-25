@@ -17,8 +17,14 @@ const statusPill = document.getElementById('status-pill')!
 const guideStrip = document.getElementById('guide-strip')!
 const eventToast = document.getElementById('event-toast')!
 
-const btnDeck = document.getElementById('btn-deck') as HTMLButtonElement
-const deckEdgeTab = document.getElementById('deck-edge-tab') as HTMLButtonElement
+const btnHatch = document.getElementById('btn-hatch') as HTMLButtonElement
+const wingSwitch = document.getElementById('wing-switch')!
+const btnWingL = document.getElementById('btn-wing-l') as HTMLButtonElement
+const btnWingC = document.getElementById('btn-wing-c') as HTMLButtonElement
+const btnWingR = document.getElementById('btn-wing-r') as HTMLButtonElement
+const edgeLeft = document.getElementById('edge-left') as HTMLButtonElement
+const edgeRight = document.getElementById('edge-right') as HTMLButtonElement
+
 const btnGuide = document.getElementById('btn-guide') as HTMLButtonElement
 const btnRepair = document.getElementById('btn-repair') as HTMLButtonElement
 const btnShutdown = document.getElementById('btn-shutdown') as HTMLButtonElement
@@ -40,6 +46,10 @@ function showToast(msg: string, duration = 1.6): void {
 
 function eventLabel(ev: CockpitEvent): string | null {
   switch (ev.type) {
+    case 'HATCH_OPEN':
+      return 'CLAMSHELL HATCH DEPLOYED'
+    case 'HATCH_CLOSE':
+      return 'ARMORED HATCH SEALED'
     case 'CORE_INSERT':
       return `CORE LOADED: ${ev.coreId.toUpperCase()}`
     case 'CORE_LOCK':
@@ -108,23 +118,67 @@ new CockpitInteraction(scene, engine, () => {
   sound.unlock()
 })
 
-function syncDeckButtons(): void {
-  const isArms = scene.getDeck() === 'arms'
-  btnDeck.textContent = isArms ? 'MAIN' : 'ARMS'
-  btnDeck.classList.toggle('arms-active', isArms)
-  deckEdgeTab.textContent = isArms ? '◂ MAIN' : 'ARMS ▸'
-  deckEdgeTab.classList.toggle('arms-active', isArms)
+function syncDeckButtons(state: Readonly<CockpitState>): void {
+  const open = state.hatch.open
+  btnHatch.textContent = open ? 'CLOSE' : 'OPEN'
+  btnHatch.classList.toggle('hatch-open', open)
+
+  const showWings = open && !scene.isWide()
+  wingSwitch.classList.toggle('hidden', !showWings)
+  const deck = scene.getDeck()
+  btnWingL.classList.toggle('active', deck === 'left')
+  btnWingC.classList.toggle('active', deck === 'center')
+  btnWingR.classList.toggle('active', deck === 'right')
+
+  if (!showWings) {
+    edgeLeft.classList.add('hidden')
+    edgeRight.classList.add('hidden')
+    return
+  }
+
+  if (deck === 'center') {
+    edgeLeft.textContent = '◂ L'
+    edgeLeft.classList.remove('hidden')
+    edgeRight.textContent = 'R ▸'
+    edgeRight.classList.remove('hidden')
+  } else if (deck === 'left') {
+    edgeLeft.classList.add('hidden')
+    edgeRight.textContent = 'C ▸'
+    edgeRight.classList.remove('hidden')
+  } else {
+    edgeLeft.textContent = '◂ C'
+    edgeLeft.classList.remove('hidden')
+    edgeRight.classList.add('hidden')
+  }
 }
 
-function toggleDeck(): void {
+function goDeck(deck: DeckView, instant = false): void {
   sound.unlock()
-  const next: DeckView = scene.getDeck() === 'main' ? 'arms' : 'main'
-  scene.setDeck(next)
-  syncDeckButtons()
+  scene.setDeck(deck, instant)
+  syncDeckButtons(engine.getState())
 }
 
-btnDeck.addEventListener('click', toggleDeck)
-deckEdgeTab.addEventListener('click', toggleDeck)
+btnHatch.addEventListener('click', () => {
+  sound.unlock()
+  engine.toggleHatch()
+  if (!engine.getState().hatch.open) {
+    scene.setDeck('center')
+  }
+  syncDeckButtons(engine.getState())
+})
+
+btnWingL.addEventListener('click', () => goDeck('left'))
+btnWingC.addEventListener('click', () => goDeck('center'))
+btnWingR.addEventListener('click', () => goDeck('right'))
+
+edgeLeft.addEventListener('click', () => {
+  const d = scene.getDeck()
+  goDeck(d === 'right' ? 'center' : 'left')
+})
+edgeRight.addEventListener('click', () => {
+  const d = scene.getDeck()
+  goDeck(d === 'left' ? 'center' : 'right')
+})
 
 btnGuide.addEventListener('click', () => {
   sound.unlock()
@@ -177,10 +231,17 @@ function syncHud(state: Readonly<CockpitState>): void {
         : state.powerState
   if (statusPill.textContent !== pillText) statusPill.textContent = pillText
 
-  const hintText =
-    !scene.isWide() && scene.getDeck() === 'arms'
-      ? 'Hゲート変速 ・ 剣を差してロック ・ 開→装填→閉→FIRE'
-      : state.guideHint
+  syncDeckButtons(state)
+
+  let hintText = state.guideHint
+  if (state.hatch.open && !scene.isWide()) {
+    const deck = scene.getDeck()
+    if (deck === 'left') {
+      hintText = '左ドア: トグル・IGN・調律・PSI・充電・Hゲート5MT'
+    } else if (deck === 'right') {
+      hintText = '右ドア: 剣を差してロック ・ リボルバー開→装填→閉→FIRE'
+    }
+  }
   if (guideStrip.textContent !== hintText) {
     guideStrip.textContent = hintText
   }
@@ -188,10 +249,9 @@ function syncHud(state: Readonly<CockpitState>): void {
 
 window.addEventListener('resize', () => {
   scene.resize()
-  syncDeckButtons()
+  syncDeckButtons(engine.getState())
 })
 
-// Prevent pinch/double-tap zoom on iOS/mobile browsers
 document.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false })
 document.addEventListener('dblclick', (e) => e.preventDefault())
 
@@ -217,7 +277,6 @@ function frame(now: number): void {
 }
 requestAnimationFrame(frame)
 
-// Debug & automated verification entrypoint
 declare global {
   interface Window {
     __coreDeck: {
@@ -227,6 +286,8 @@ declare global {
       coldStartSequence: (coreId?: CoreId) => Readonly<CockpitState>
       setQuality: (q: QualityMode) => void
       setMuted: (m: boolean) => void
+      setHatchOpen: (open: boolean, instant?: boolean) => void
+      toggleHatch: () => boolean
       setDeck: (deck: DeckView, instant?: boolean) => void
       getDeck: () => DeckView
       toggle: (idx: number, val?: boolean) => void
@@ -288,9 +349,20 @@ window.__coreDeck = {
     btnSfx.textContent = m ? 'MUTE' : 'SFX'
     btnSfx.classList.toggle('muted', m)
   },
+  setHatchOpen: (open: boolean, instant = false) => {
+    engine.setHatchOpen(open, instant)
+    if (!open) scene.setDeck('center', instant)
+    scene.update(0.016, engine.getState())
+    syncHud(engine.getState())
+  },
+  toggleHatch: () => {
+    const res = engine.toggleHatch()
+    if (!res) scene.setDeck('center')
+    syncHud(engine.getState())
+    return res
+  },
   setDeck: (deck: DeckView, instant = true) => {
     scene.setDeck(deck, instant)
-    syncDeckButtons()
     scene.update(0.016, engine.getState())
     syncHud(engine.getState())
   },

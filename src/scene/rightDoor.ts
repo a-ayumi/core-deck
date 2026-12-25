@@ -1,0 +1,665 @@
+import * as THREE from 'three'
+import { CORES, REVOLVER_CHAMBERS } from '../core/constants.ts'
+import type { CockpitEvent, CockpitState } from '../core/types.ts'
+import { makeBezelBox, makeDetailedTrigger, makeJeweledLed, makePlate } from './parts.ts'
+import { makeDoorArmorTexture } from './textures.ts'
+
+interface SpentCasing {
+  mesh: THREE.Mesh
+  vel: THREE.Vector3
+  rotVel: THREE.Vector3
+  life: number
+}
+
+const CHAMBER_STEP = (Math.PI * 2) / REVOLVER_CHAMBERS
+
+function easeInOutCubic(t: number): number {
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2
+}
+
+export class RightDoor {
+  readonly pivot = new THREE.Group()
+  readonly innerGroup = new THREE.Group()
+  readonly exteriorHitMesh: THREE.Mesh
+
+  private metalTex: THREE.CanvasTexture
+  private hazardTex: THREE.CanvasTexture
+  private hitTargets: THREE.Object3D[]
+  private doorEdgeLed!: THREE.MeshStandardMaterial
+
+  // Sword pedestal refs
+  private swordGroup!: THREE.Group
+  private swordBladeCoreMat!: THREE.MeshStandardMaterial
+  private swordGuardGlowMat!: THREE.MeshStandardMaterial
+  private swordClampL!: THREE.Group
+  private swordClampR!: THREE.Group
+  private swordPedestalStrips: THREE.MeshStandardMaterial[] = []
+  private swordAuraLight!: THREE.PointLight
+
+  // Revolver refs
+  private cranePivot!: THREE.Group
+  private cylinderSpinGroup!: THREE.Group
+  private chamberShellMeshes: THREE.Group[] = []
+  private chamberBodyMats: THREE.MeshStandardMaterial[] = []
+  private chamberPrimerMats: THREE.MeshStandardMaterial[] = []
+  private revolverStatusLeds: THREE.MeshStandardMaterial[] = []
+  private swingLedMat!: THREE.MeshStandardMaterial
+  private swingLeverPivot!: THREE.Group
+  private hammerPivot!: THREE.Group
+  private triggerPivot!: THREE.Group
+  private muzzleFlashMesh!: THREE.Mesh
+  private muzzleFlashLight!: THREE.PointLight
+  private triggerPull = 0
+
+  private casings: SpentCasing[] = []
+  private time = 0
+
+  constructor(
+    hitTargets: THREE.Object3D[],
+    metalTex: THREE.CanvasTexture,
+    hazardTex: THREE.CanvasTexture,
+  ) {
+    this.hitTargets = hitTargets
+    this.metalTex = metalTex
+    this.hazardTex = hazardTex
+
+    this.pivot.position.set(2.18, 0, 0.82)
+    this.exteriorHitMesh = this.buildDoorSlab()
+
+    this.innerGroup.position.set(-1.09, 0, -0.09)
+    this.innerGroup.rotation.y = Math.PI
+    this.pivot.add(this.innerGroup)
+
+    this.buildSwordPedestal()
+    this.buildRevolverBay()
+    this.buildCasingsPool()
+  }
+
+  private addHitBox(
+    parent: THREE.Object3D,
+    controlId: string,
+    w: number,
+    h: number,
+    d: number,
+    x = 0,
+    y = 0,
+    z = 0,
+  ): THREE.Mesh {
+    const m = new THREE.Mesh(
+      new THREE.BoxGeometry(w, h, d),
+      new THREE.MeshBasicMaterial({ visible: false, transparent: true, opacity: 0 }),
+    )
+    m.position.set(x, y, z)
+    m.userData.controlId = controlId
+    parent.add(m)
+    this.hitTargets.push(m)
+    return m
+  }
+
+  private makeMetalMat(color = 0x526070, roughness = 0.42, metalness = 0.62): THREE.MeshStandardMaterial {
+    return new THREE.MeshStandardMaterial({
+      color,
+      map: this.metalTex,
+      roughness,
+      metalness,
+    })
+  }
+
+  private buildDoorSlab(): THREE.Mesh {
+    const armorTex = makeDoorArmorTexture('R')
+    const slabMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: armorTex,
+      roughness: 0.48,
+      metalness: 0.62,
+    })
+    const edgeMat = new THREE.MeshStandardMaterial({
+      color: 0x3b4654,
+      map: this.metalTex,
+      roughness: 0.42,
+      metalness: 0.72,
+    })
+    const slab = new THREE.Mesh(
+      new THREE.BoxGeometry(2.18, 7.8, 0.16),
+      [edgeMat, edgeMat, edgeMat, edgeMat, slabMat, edgeMat],
+    )
+    slab.position.set(-1.09, 0, 0)
+    this.pivot.add(slab)
+
+    const knuckleMat = new THREE.MeshStandardMaterial({ color: 0x677586, roughness: 0.28, metalness: 0.88 })
+    for (const hy of [-2.8, 0, 2.8]) {
+      const knuckle = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.62, 14), knuckleMat)
+      knuckle.position.set(0, hy, 0.06)
+      this.pivot.add(knuckle)
+    }
+
+    this.doorEdgeLed = new THREE.MeshStandardMaterial({
+      color: 0x3a2810,
+      emissive: 0xffcf5c,
+      emissiveIntensity: 1.1,
+    })
+    const seamLed = new THREE.Mesh(new THREE.BoxGeometry(0.06, 2.4, 0.06), this.doorEdgeLed)
+    seamLed.position.set(-2.15, 0, 0.1)
+    this.pivot.add(seamLed)
+
+    return this.addHitBox(this.pivot, 'hatch-lock', 2.48, 7.6, 0.72, -1.24, 0, 0.2)
+  }
+
+  private buildSwordPedestal(): void {
+    const col = new THREE.Group()
+    col.position.set(0, 1.56, 0.02)
+
+    const backPanel = makeBezelBox(2.02, 4.18, 0.12, 0x1e252e, 0x4b5b6c, this.metalTex, true)
+    col.add(backPanel)
+
+    const topLbl = makePlate('BLADE DRIVE', 1.48, 0.24, '#52ffea', '#0e191c')
+    topLbl.position.set(0, 1.88, 0.195)
+    col.add(topLbl)
+
+    // Twin vertical guide rails in upper scabbard slot
+    const railMat = new THREE.MeshStandardMaterial({ color: 0x69788a, roughness: 0.3, metalness: 0.86 })
+    for (const sx of [-0.54, 0.54]) {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.72, 0.14), railMat)
+      rail.position.set(sx, 0.78, 0.12)
+      col.add(rail)
+    }
+
+    // Full-scale sculpted Ignition Sword (slides straight into lower altar cavity!)
+    this.swordGroup = new THREE.Group()
+    this.swordGroup.position.set(0, 1.32, 0.16)
+
+    // Double-edged diamond-section steel blade (fits fully inside lower altar pedestal!)
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0xdce8f4, roughness: 0.14, metalness: 0.95 })
+    const bladeBody = new THREE.Mesh(new THREE.BoxGeometry(0.38, 1.38, 0.07), steelMat)
+    bladeBody.position.set(0, -0.71, 0)
+    this.swordGroup.add(bladeBody)
+
+    const bladeBevel = new THREE.Mesh(new THREE.BoxGeometry(0.46, 1.34, 0.03), steelMat)
+    bladeBevel.position.set(0, -0.69, -0.01)
+    this.swordGroup.add(bladeBevel)
+
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.36, 4), steelMat)
+    tip.rotation.x = Math.PI
+    tip.rotation.y = Math.PI / 4
+    tip.scale.set(1.1, 1.0, 0.25)
+    tip.position.set(0, -1.56, 0)
+    this.swordGroup.add(tip)
+
+    // Glowing plasma fuller core
+    this.swordBladeCoreMat = new THREE.MeshStandardMaterial({
+      color: 0x38e8ff,
+      emissive: 0x22e5ff,
+      emissiveIntensity: 1.0,
+      roughness: 0.15,
+    })
+    const fuller = new THREE.Mesh(new THREE.BoxGeometry(0.11, 1.28, 0.1), this.swordBladeCoreMat)
+    fuller.position.set(0, -0.69, 0.01)
+    this.swordGroup.add(fuller)
+
+    // Layered winged crossguard with central glowing crystal
+    const guardMain = new THREE.Mesh(
+      new THREE.BoxGeometry(1.12, 0.22, 0.26),
+      this.makeMetalMat(0x465464, 0.3, 0.86),
+    )
+    guardMain.position.set(0, 0.04, 0.05)
+    this.swordGroup.add(guardMain)
+
+    for (const side of [-1, 1]) {
+      const wing = new THREE.Mesh(
+        new THREE.BoxGeometry(0.32, 0.16, 0.2),
+        new THREE.MeshStandardMaterial({ color: 0xd9b355, roughness: 0.26, metalness: 0.88 }),
+      )
+      wing.position.set(side * 0.52, 0.1, 0.06)
+      wing.rotation.z = side * 0.36
+      this.swordGroup.add(wing)
+    }
+
+    this.swordGuardGlowMat = new THREE.MeshStandardMaterial({
+      color: 0x38e8ff,
+      emissive: 0x22e5ff,
+      emissiveIntensity: 0.9,
+    })
+    const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.13, 0), this.swordGuardGlowMat)
+    gem.position.set(0, 0.04, 0.22)
+    this.swordGroup.add(gem)
+
+    // Diamond-wrapped handle grip + brass bands + octagonal pommel
+    const grip = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.085, 0.095, 0.72, 10),
+      new THREE.MeshStandardMaterial({ color: 0x242930, roughness: 0.65, metalness: 0.28 }),
+    )
+    grip.position.set(0, 0.48, 0.05)
+    this.swordGroup.add(grip)
+
+    for (let i = 0; i < 4; i++) {
+      const band = new THREE.Mesh(
+        new THREE.TorusGeometry(0.096, 0.02, 6, 14),
+        new THREE.MeshStandardMaterial({ color: 0xd9b355, roughness: 0.28, metalness: 0.86 }),
+      )
+      band.rotation.x = Math.PI / 2
+      band.position.set(0, 0.28 + i * 0.14, 0.05)
+      this.swordGroup.add(band)
+    }
+
+    const pommel = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.16, 0),
+      new THREE.MeshStandardMaterial({ color: 0xd9b355, roughness: 0.26, metalness: 0.88 }),
+    )
+    pommel.position.set(0, 0.92, 0.05)
+    this.swordGroup.add(pommel)
+    col.add(this.swordGroup)
+
+    // Armored lower altar pedestal housing (sits forward in Z to occlude blade cleanly)
+    const ped = makeBezelBox(1.54, 1.92, 0.48, 0x2b3440, 0x566475, this.metalTex, true)
+    ped.position.set(0, -1.04, 0.28)
+    col.add(ped)
+
+    const collar = new THREE.Mesh(
+      new THREE.BoxGeometry(1.42, 0.16, 0.52),
+      new THREE.MeshStandardMaterial({ map: this.hazardTex, roughness: 0.48 }),
+    )
+    collar.position.set(0, -0.06, 0.3)
+    col.add(collar)
+
+    const slit = new THREE.Mesh(
+      new THREE.BoxGeometry(0.64, 0.08, 0.24),
+      new THREE.MeshStandardMaterial({ color: 0x050709, roughness: 0.9 }),
+    )
+    slit.position.set(0, 0.03, 0.24)
+    col.add(slit)
+
+    // 6 horizontal glowing conduit bars
+    for (let i = 0; i < 6; i++) {
+      const m = new THREE.MeshStandardMaterial({
+        color: 0x16262e,
+        emissive: 0x38e8ff,
+        emissiveIntensity: 0.1,
+      })
+      this.swordPedestalStrips.push(m)
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(1.08, 0.095, 0.05), m)
+      bar.position.set(0, -1.68 + i * 0.24, 0.54)
+      col.add(bar)
+    }
+
+    const pedLbl = makePlate('IGNITE LOCK', 1.18, 0.2, '#42ff88', '#0e1914')
+    pedLbl.position.set(0, -1.86, 0.545)
+    col.add(pedLbl)
+
+    // Articulated hydraulic locking claws
+    const clawMat = new THREE.MeshStandardMaterial({ color: 0xcbd4df, roughness: 0.24, metalness: 0.9 })
+    this.swordClampL = new THREE.Group()
+    this.swordClampL.position.set(-0.62, 0.02, 0.38)
+    const clL = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.46, 0.18), clawMat)
+    clL.position.y = 0.22
+    this.swordClampL.add(clL)
+    col.add(this.swordClampL)
+
+    this.swordClampR = new THREE.Group()
+    this.swordClampR.position.set(0.62, 0.02, 0.38)
+    const clR = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.46, 0.18), clawMat)
+    clR.position.y = 0.22
+    this.swordClampR.add(clR)
+    col.add(this.swordClampR)
+
+    this.swordAuraLight = new THREE.PointLight(0x22e5ff, 0, 5.5, 1.5)
+    this.swordAuraLight.position.set(0, 0.2, 1.2)
+    col.add(this.swordAuraLight)
+
+    this.addHitBox(col, 'sword', 1.88, 3.9, 0.96, 0, 0.1, 0.34)
+    this.innerGroup.add(col)
+  }
+
+  private buildRevolverBay(): void {
+    const bay = new THREE.Group()
+    bay.position.set(0, -2.28, 0.02)
+
+    const backPlate = makeBezelBox(2.02, 3.04, 0.12, 0x242a34, 0x526070, this.metalTex, true)
+    bay.add(backPlate)
+
+    const title = makePlate('REVOLVER 6', 1.12, 0.2, '#ffd166', '#1a150e')
+    title.position.set(-0.36, 1.32, 0.09)
+    bay.add(title)
+
+    // 6 jeweled chamber status LEDs
+    for (let i = 0; i < REVOLVER_CHAMBERS; i++) {
+      const led = makeJeweledLed(0x25282c, 0xffd166, 0.046)
+      led.group.position.set(0.28 + i * 0.12, 1.32, 0.1)
+      bay.add(led.group)
+      this.revolverStatusLeds.push(led.mat)
+    }
+
+    // Recessed cylinder bay + ventilated steel barrel shroud + spurred hammer
+    const housing = new THREE.Mesh(
+      new THREE.BoxGeometry(1.76, 1.66, 0.22),
+      new THREE.MeshStandardMaterial({ color: 0x10141a, roughness: 0.75, metalness: 0.45 }),
+    )
+    housing.position.set(0, 0.32, 0.04)
+    bay.add(housing)
+
+    const shroud = new THREE.Mesh(
+      new THREE.BoxGeometry(0.38, 0.3, 0.64),
+      this.makeMetalMat(0x5f6c7c, 0.26, 0.9),
+    )
+    shroud.position.set(0, 1.02, 0.32)
+    bay.add(shroud)
+
+    const muzzle = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.12, 0.12, 0.08, 16),
+      new THREE.MeshStandardMaterial({ color: 0x050608, roughness: 0.9 }),
+    )
+    muzzle.rotation.x = Math.PI / 2
+    muzzle.position.set(0, 1.02, 0.63)
+    bay.add(muzzle)
+
+    this.hammerPivot = new THREE.Group()
+    this.hammerPivot.position.set(0, 0.9, 0.2)
+    const hammer = new THREE.Mesh(
+      new THREE.BoxGeometry(0.13, 0.32, 0.2),
+      new THREE.MeshStandardMaterial({ color: 0xd0dae5, roughness: 0.22, metalness: 0.92 }),
+    )
+    hammer.position.set(0, 0.14, 0.06)
+    this.hammerPivot.add(hammer)
+    bay.add(this.hammerPivot)
+
+    this.muzzleFlashMesh = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.42, 1),
+      new THREE.MeshBasicMaterial({ color: 0xffb703, transparent: true, opacity: 0.88 }),
+    )
+    this.muzzleFlashMesh.position.set(0, 1.04, 0.88)
+    this.muzzleFlashMesh.visible = false
+    bay.add(this.muzzleFlashMesh)
+
+    this.muzzleFlashLight = new THREE.PointLight(0xff8c2b, 0, 9, 1.4)
+    this.muzzleFlashLight.position.set(0, 1.06, 1.25)
+    bay.add(this.muzzleFlashLight)
+
+    // Swinging crane pivot + fluted 6-chamber drum
+    this.cranePivot = new THREE.Group()
+    this.cranePivot.position.set(-0.62, 0.28, 0.22)
+
+    const craneArm = new THREE.Mesh(
+      new THREE.BoxGeometry(0.66, 0.14, 0.14),
+      this.makeMetalMat(0x707d8c, 0.28, 0.88),
+    )
+    craneArm.position.set(0.32, -0.58, 0.14)
+    this.cranePivot.add(craneArm)
+
+    this.cylinderSpinGroup = new THREE.Group()
+    this.cylinderSpinGroup.position.set(0.62, 0, 0.18)
+
+    const drumMat = new THREE.MeshStandardMaterial({ color: 0x627080, roughness: 0.24, metalness: 0.9 })
+    const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 0.44, 24), drumMat)
+    drum.rotation.x = Math.PI / 2
+    this.cylinderSpinGroup.add(drum)
+
+    // Outer scalloped flutes between chambers
+    const fluteMat = new THREE.MeshStandardMaterial({ color: 0x2a333f, roughness: 0.45, metalness: 0.72 })
+    for (let i = 0; i < REVOLVER_CHAMBERS; i++) {
+      const a = Math.PI / 2 + i * CHAMBER_STEP + CHAMBER_STEP * 0.5
+      const flute = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.08, 0.46), fluteMat)
+      flute.position.set(Math.cos(a) * 0.59, Math.sin(a) * 0.59, 0.0)
+      flute.rotation.z = a + Math.PI / 2
+      this.cylinderSpinGroup.add(flute)
+    }
+
+    const pin = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.085, 0.085, 0.56, 12),
+      new THREE.MeshStandardMaterial({ color: 0xe2ebf5, roughness: 0.18, metalness: 0.95 }),
+    )
+    pin.rotation.x = Math.PI / 2
+    pin.position.z = 0.04
+    this.cylinderSpinGroup.add(pin)
+
+    for (let i = 0; i < REVOLVER_CHAMBERS; i++) {
+      const a = Math.PI / 2 + i * CHAMBER_STEP
+      const cx = Math.cos(a) * 0.37
+      const cy = Math.sin(a) * 0.37
+
+      const bore = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.125, 0.125, 0.46, 14),
+        new THREE.MeshStandardMaterial({ color: 0x090c10, roughness: 0.88 }),
+      )
+      bore.rotation.x = Math.PI / 2
+      bore.position.set(cx, cy, 0.01)
+      this.cylinderSpinGroup.add(bore)
+
+      const shellGroup = new THREE.Group()
+      shellGroup.position.set(cx, cy, 0.23)
+
+      const bodyMat = new THREE.MeshStandardMaterial({ color: 0xe3b34c, roughness: 0.22, metalness: 0.88 })
+      this.chamberBodyMats.push(bodyMat)
+      const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.115, 0.075, 16), bodyMat)
+      rim.rotation.x = Math.PI / 2
+      shellGroup.add(rim)
+
+      const primerMat = new THREE.MeshStandardMaterial({
+        color: 0xffe066,
+        emissive: 0xffb703,
+        emissiveIntensity: 1.1,
+      })
+      this.chamberPrimerMats.push(primerMat)
+      const primer = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.052, 0.09, 10), primerMat)
+      primer.rotation.x = Math.PI / 2
+      shellGroup.add(primer)
+
+      this.chamberShellMeshes.push(shellGroup)
+      this.cylinderSpinGroup.add(shellGroup)
+    }
+
+    this.addHitBox(this.cylinderSpinGroup, 'revolver-cylinder', 1.38, 1.38, 0.72, 0, 0, 0.12)
+    this.cranePivot.add(this.cylinderSpinGroup)
+    bay.add(this.cranePivot)
+
+    // Bottom horizontal row of 3 crafted sub-controls: OPEN/LCK | LOAD/EJ | FIRE
+    // 1. OPEN / LOCK thumb latch
+    const swPanel = new THREE.Group()
+    swPanel.position.set(-0.62, -1.04, 0.12)
+    swPanel.add(makeBezelBox(0.58, 0.72, 0.14, 0x2e3744, 0x566475, this.metalTex, false))
+    const swLed = makeJeweledLed(0x1d3024, 0x39f27a, 0.044)
+    swLed.group.position.set(0, 0.22, 0.095)
+    swPanel.add(swLed.group)
+    this.swingLedMat = swLed.mat
+    this.swingLeverPivot = new THREE.Group()
+    this.swingLeverPivot.position.set(0, 0.02, 0.1)
+    const latch = new THREE.Mesh(
+      new THREE.BoxGeometry(0.32, 0.12, 0.16),
+      new THREE.MeshStandardMaterial({ color: 0xcbd4df, roughness: 0.24, metalness: 0.9 }),
+    )
+    this.swingLeverPivot.add(latch)
+    swPanel.add(this.swingLeverPivot)
+    const swLbl = makePlate('OPEN', 0.5, 0.16, '#ffcf5c', '#18140d')
+    swLbl.position.set(0, -0.24, 0.088)
+    swPanel.add(swLbl)
+    this.addHitBox(swPanel, 'revolver-swing', 0.62, 0.76, 0.56, 0, 0, 0.18)
+    bay.add(swPanel)
+
+    // 2. LOAD / EJECT brass rack
+    const ammoPanel = new THREE.Group()
+    ammoPanel.position.set(0, -1.04, 0.12)
+    ammoPanel.add(makeBezelBox(0.6, 0.72, 0.14, 0x2c2820, 0x6b5c42, this.metalTex, false))
+    const brassMat = new THREE.MeshStandardMaterial({ color: 0xe3b34c, roughness: 0.22, metalness: 0.9 })
+    const tipMat = new THREE.MeshStandardMaterial({ color: 0xcd7f32, roughness: 0.28, metalness: 0.82 })
+    for (let i = 0; i < 3; i++) {
+      const rx = -0.15 + i * 0.15
+      const casing = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.22, 10), brassMat)
+      casing.position.set(rx, 0.05, 0.12)
+      ammoPanel.add(casing)
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.085, 10), tipMat)
+      cone.position.set(rx, 0.2, 0.12)
+      ammoPanel.add(cone)
+    }
+    const ammoLbl = makePlate('LOAD/EJ', 0.52, 0.16, '#ffd166', '#1c160c')
+    ammoLbl.position.set(0, -0.24, 0.088)
+    ammoPanel.add(ammoLbl)
+    this.addHitBox(ammoPanel, 'revolver-ammo', 0.64, 0.76, 0.56, 0, 0, 0.18)
+    bay.add(ammoPanel)
+
+    // 3. Sculpted curved steel FIRE trigger inside trigger guard
+    const firePanel = new THREE.Group()
+    firePanel.position.set(0.62, -1.04, 0.12)
+    firePanel.add(makeBezelBox(0.58, 0.72, 0.14, 0x331c1e, 0x7a3d42, this.metalTex, false))
+    const trig = makeDetailedTrigger()
+    trig.group.position.set(0, 0.06, 0.08)
+    this.triggerPivot = trig.pivot
+    firePanel.add(trig.group)
+    const fireLbl = makePlate('FIRE', 0.5, 0.16, '#ff4d4d', '#1d1012')
+    fireLbl.position.set(0, -0.24, 0.088)
+    firePanel.add(fireLbl)
+    this.addHitBox(firePanel, 'revolver-fire', 0.64, 0.78, 0.66, 0, 0, 0.22)
+    bay.add(firePanel)
+
+    this.innerGroup.add(bay)
+  }
+
+  private buildCasingsPool(): void {
+    const geo = new THREE.CylinderGeometry(0.065, 0.065, 0.24, 10)
+    const mat = new THREE.MeshStandardMaterial({ color: 0xe6b64c, roughness: 0.22, metalness: 0.9 })
+    for (let i = 0; i < 12; i++) {
+      const mesh = new THREE.Mesh(geo, mat)
+      mesh.visible = false
+      this.innerGroup.add(mesh)
+      this.casings.push({
+        mesh,
+        vel: new THREE.Vector3(),
+        rotVel: new THREE.Vector3(),
+        life: 0,
+      })
+    }
+  }
+
+  private spawnEjectedCasings(count: number): void {
+    let n = 0
+    for (const c of this.casings) {
+      if (c.life > 0) continue
+      c.mesh.visible = true
+      c.mesh.position.set(-0.5 + Math.random() * 0.4, -2.0 + Math.random() * 0.3, 0.68)
+      c.vel.set(-1.4 - Math.random() * 2.2, 1.8 + Math.random() * 2.5, 2.2 + Math.random() * 2.0)
+      c.rotVel.set(
+        (Math.random() - 0.5) * 18,
+        (Math.random() - 0.5) * 18,
+        (Math.random() - 0.5) * 18,
+      )
+      c.life = 1.4 + Math.random() * 0.5
+      n++
+      if (n >= count) break
+    }
+  }
+
+  handleEvent(event: CockpitEvent): void {
+    switch (event.type) {
+      case 'REVOLVER_FIRE':
+        this.triggerPull = 1.0
+        break
+      case 'REVOLVER_DRY_FIRE':
+        this.triggerPull = 0.85
+        break
+      case 'REVOLVER_EJECT':
+        this.spawnEjectedCasings(event.count)
+        break
+    }
+  }
+
+  update(dt: number, state: Readonly<CockpitState>): void {
+    this.time += dt
+    const t = this.time
+
+    const p = easeInOutCubic(state.hatch.progress)
+    // Open outward toward +Z and wrap cleanly around pilot at +150° (+2.62 rad)
+    this.pivot.rotation.y = THREE.MathUtils.lerp(0, 2.62, p)
+    this.doorEdgeLed.emissive.setHex(state.hatch.open ? 0x39f27a : 0xffcf5c)
+    this.doorEdgeLed.emissiveIntensity = state.hatch.open ? 0.5 : 1.15 + Math.sin(t * 5) * 0.35
+
+    const isDark = state.powerState === 'DARK'
+    const core = state.coreSlot.insertedCoreId ? CORES[state.coreSlot.insertedCoreId] : null
+    const coreColor = core ? core.primaryColor : 0x22e5ff
+
+    // Sword pedestal
+    const sw = state.sword
+    this.swordGroup.position.y = THREE.MathUtils.lerp(1.32, -0.02, sw.depth)
+    const surgeFrac = Math.min(1, sw.surgeTimer / 1.6)
+    const bladeCol = surgeFrac > 0 ? 0x9afff7 : sw.locked ? 0x42ff88 : coreColor
+    this.swordBladeCoreMat.color.setHex(bladeCol)
+    this.swordBladeCoreMat.emissive.setHex(bladeCol)
+    this.swordBladeCoreMat.emissiveIntensity = surgeFrac > 0 ? 2.6 + Math.sin(t * 28) * 0.6 : sw.locked ? 1.8 : 0.75
+    this.swordGuardGlowMat.emissive.setHex(bladeCol)
+    this.swordGuardGlowMat.emissiveIntensity = surgeFrac > 0 ? 2.5 : sw.locked ? 1.7 : 0.55
+
+    this.swordClampL.rotation.z = THREE.MathUtils.lerp(0.55, -0.32, sw.clampProgress)
+    this.swordClampR.rotation.z = THREE.MathUtils.lerp(-0.55, 0.32, sw.clampProgress)
+
+    this.swordPedestalStrips.forEach((m, i) => {
+      m.emissive.setHex(bladeCol)
+      const lit = sw.locked || sw.depth > (i + 1) / 7
+      const wave = sw.locked ? 0.75 + 0.25 * Math.sin(t * 8 - i * 0.7) : 1
+      m.emissiveIntensity = isDark && !sw.locked ? 0.04 : lit ? (1.2 + surgeFrac * 1.4) * wave : 0.08
+    })
+    this.swordAuraLight.color.setHex(bladeCol)
+    this.swordAuraLight.intensity = surgeFrac > 0 ? 2.6 : sw.locked ? 1.2 : 0.15
+
+    // Revolver
+    const rev = state.revolver
+    this.cranePivot.rotation.y = -rev.openProgress * 0.92
+    this.cranePivot.position.x = -0.62 - rev.openProgress * 0.28
+    this.cranePivot.position.z = 0.22 + rev.openProgress * 0.34
+    this.cylinderSpinGroup.rotation.z = rev.cylinderAngle
+
+    for (let i = 0; i < REVOLVER_CHAMBERS; i++) {
+      const ch = rev.chambers[i]
+      const shell = this.chamberShellMeshes[i]
+      const bodyMat = this.chamberBodyMats[i]
+      const primerMat = this.chamberPrimerMats[i]
+      const led = this.revolverStatusLeds[i]
+
+      if (ch === 'empty') {
+        shell.visible = false
+        led.emissive.setHex(0x3a4a58)
+        led.emissiveIntensity = 0.08
+      } else if (ch === 'loaded') {
+        shell.visible = true
+        bodyMat.color.setHex(0xe5b84d)
+        primerMat.color.setHex(0xffe066)
+        primerMat.emissive.setHex(0xffb703)
+        primerMat.emissiveIntensity = 1.1
+        led.emissive.setHex(i === rev.activeIndex ? 0x42ff88 : 0xffd166)
+        led.emissiveIntensity = isDark ? 0.35 : 1.7
+      } else {
+        shell.visible = true
+        bodyMat.color.setHex(0x6e4a32)
+        primerMat.color.setHex(0x322620)
+        primerMat.emissive.setHex(0x110c0a)
+        primerMat.emissiveIntensity = 0
+        led.emissive.setHex(0xff4a42)
+        led.emissiveIntensity = isDark ? 0.15 : 0.75
+      }
+    }
+
+    this.swingLedMat.emissive.setHex(rev.open ? 0xffcf5c : 0x39f27a)
+    this.swingLedMat.emissiveIntensity = rev.open ? 1.5 + Math.sin(t * 10) * 0.5 : 1.1
+    this.swingLeverPivot.rotation.z = THREE.MathUtils.lerp(0, -0.58, rev.openProgress)
+
+    this.hammerPivot.rotation.x = -rev.hammerCock * 0.85
+    this.triggerPull = Math.max(0, this.triggerPull - dt * 6.5)
+    this.triggerPivot.rotation.x = this.triggerPull * 0.52
+
+    const flash = rev.muzzleFlash
+    this.muzzleFlashMesh.visible = flash > 0.05
+    if (flash > 0.05) {
+      const s = 0.6 + flash * 1.15
+      this.muzzleFlashMesh.scale.set(s, s, s * 1.35)
+      this.muzzleFlashMesh.rotation.z = t * 24
+    }
+    this.muzzleFlashLight.intensity = flash * 4.2
+
+    // Flying spent brass casings
+    for (const c of this.casings) {
+      if (c.life <= 0) continue
+      c.life -= dt
+      c.vel.y -= 9.5 * dt
+      c.mesh.position.addScaledVector(c.vel, dt)
+      c.mesh.rotation.x += c.rotVel.x * dt
+      c.mesh.rotation.y += c.rotVel.y * dt
+      c.mesh.rotation.z += c.rotVel.z * dt
+      if (c.life <= 0) c.mesh.visible = false
+    }
+  }
+}

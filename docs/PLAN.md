@@ -38,3 +38,12 @@
 - **自動検証（`tools/test/verify.py`）**：終了コード `0`・エラー `0`・WebGL/Three 警告 `0`
   - 変速 `1→2→3→4→5→R→3`・`shiftGate` 同期・剣ロック＆サージ・6/6 装填→閉鎖→**`FIRE` トリガー実ポインタクリック発砲**（`revolverShotsFired: 1`）→空薬莢排出（`spentAfterEject: 0`）→抜刀すべて合格
   - スクリーンショット（`01_phone_dark.png`, `06_desktop_active.png`, `07_phone_arms_deck.png`, `08_phone_arms_fire.png`）を目視確認済み
+
+## 7. Phase 1.6 観音開き3翼コックピット＆精密パーツ改修結果（2026-12-25 計測）
+- **観音開き構造**：左右の装甲ブラストドア（`LeftDoor` / `RightDoor`）が中央4本スポークロックハンドル解放で外側へ `±150°` 展開し、油圧ピストン＆3翼ラップアラウンド操縦席（左ドア＋中央＋右ドア）を構成
+- **高精細3Dハードウェア（`src/scene/parts.ts`）**：ジュエルLED・航空機ガードフィン付トグル・ミサイルカバー IGN・真鍮リング付マッシュルーム OVERRIDE ボタン・16溝ノブ＆目盛付 PSI・歯車露出クランク・冷却フィン＆銅端子付コア・5段ブーツ Hゲート 5MT・フルーテッド6連リボルバー＆鋳鋼トリガーガードへ全面刷新
+- **レスポンシブ操作**：スマホ縦（390×844）は `OPEN/CLOSE` ＋ `L / C / R` ボタン＆左右端タブで各翼を正面アップ切替、PC 横（1280×800）は3翼すべてを対称パノラマ表示
+- **ビルド**：`npm run typecheck && npm run build` 成功（`dist/index.html` 2.70 kB / `dist/assets/index-RGggFV1W.css` 4.21 kB / `dist/assets/index-DaNlDyIA.js` 673.62 kB, gzip 173.26 kB）
+- **自動検証（`tools/test/verify.py`）**：終了コード `0`・エラー `0`・WebGL/Three 警告 `0`
+  - 閉鎖初期状態 → **中央ロック実クリック展開**（`realClickHatchOpened: true`）→ 左ドア変速＆起動 → 中央バイザー＆**ガラス実クリック破壊** → 限界突破＆復旧 → 右ドア剣ロック＆6/6装填＆**`FIRE` トリガー実クリック発砲**（`realClickFireShots: 1`）→ 排莢＆抜刀すべて合格
+  - 撮影9枚のうち全主要ショット（`00`, `01`, `02`, `05`, `06`, `07`, `08`）を目視確認済み

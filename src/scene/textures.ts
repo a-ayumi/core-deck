@@ -388,41 +388,50 @@ export class DynamicDisplay {
     const core = state.coreSlot.insertedCoreId ? CORES[state.coreSlot.insertedCoreId] : null
     const isOvr = state.powerState === 'OVERDRIVE'
     const isFault = state.powerState === 'FAULT'
-    const color = isOvr ? '#ff3d47' : isFault ? '#ff7034' : core ? core.primaryHex : '#38e8ff'
+    const surge = state.sword.surgeTimer > 0
+    const color = isOvr
+      ? '#ff3d47'
+      : isFault
+        ? '#ff7034'
+        : surge
+          ? '#64fff0'
+          : core
+            ? core.primaryHex
+            : '#38e8ff'
 
     ctx.strokeStyle = color
     ctx.fillStyle = color
     ctx.lineWidth = 2
 
-    // Outer HUD brackets
+    // Outer HUD corner brackets
     ctx.beginPath()
-    ctx.moveTo(26, 56); ctx.lineTo(26, 26); ctx.lineTo(76, 26)
-    ctx.moveTo(w - 26, 56); ctx.lineTo(w - 26, 26); ctx.lineTo(w - 76, 26)
-    ctx.moveTo(26, h - 56); ctx.lineTo(26, h - 26); ctx.lineTo(76, h - 26)
-    ctx.moveTo(w - 26, h - 56); ctx.lineTo(w - 26, h - 26); ctx.lineTo(w - 76, h - 26)
+    ctx.moveTo(20, 48); ctx.lineTo(20, 20); ctx.lineTo(64, 20)
+    ctx.moveTo(w - 20, 48); ctx.lineTo(w - 20, 20); ctx.lineTo(w - 64, 20)
+    ctx.moveTo(20, h - 48); ctx.lineTo(20, h - 20); ctx.lineTo(64, h - 20)
+    ctx.moveTo(w - 20, h - 48); ctx.lineTo(w - 20, h - 20); ctx.lineTo(w - 64, h - 20)
     ctx.stroke()
 
-    // Horizon / pitch ladder when STANDBY+
+    const cx = w / 2
+    const cy = h * 0.54
+
+    // Center horizon / pitch ladder when STANDBY+
     if (state.powerState !== 'AUX') {
       ctx.globalAlpha = 0.55
-      const cy = h * 0.54
       ctx.beginPath()
-      ctx.moveTo(155, cy); ctx.lineTo(215, cy)
-      ctx.moveTo(w - 215, cy); ctx.lineTo(w - 155, cy)
-      ctx.moveTo(195, cy - 28); ctx.lineTo(222, cy - 28)
-      ctx.moveTo(w - 222, cy - 28); ctx.lineTo(w - 195, cy - 28)
-      ctx.moveTo(195, cy + 28); ctx.lineTo(222, cy + 28)
-      ctx.moveTo(w - 222, cy + 28); ctx.lineTo(w - 195, cy + 28)
+      ctx.moveTo(cx - 102, cy); ctx.lineTo(cx - 42, cy)
+      ctx.moveTo(cx + 42, cy); ctx.lineTo(cx + 102, cy)
+      ctx.moveTo(cx - 64, cy - 28); ctx.lineTo(cx - 38, cy - 28)
+      ctx.moveTo(cx + 38, cy - 28); ctx.lineTo(cx + 64, cy - 28)
+      ctx.moveTo(cx - 64, cy + 28); ctx.lineTo(cx - 38, cy + 28)
+      ctx.moveTo(cx + 38, cy + 28); ctx.lineTo(cx + 64, cy + 28)
       ctx.stroke()
       ctx.globalAlpha = 1
     }
 
     // Center reticle
-    const rx = w / 2
-    const ry = h * 0.54
     const pulse = 1 + Math.sin(time * (isOvr ? 14 : 4)) * 0.08
     ctx.beginPath()
-    ctx.arc(rx, ry, 20 * pulse, 0, Math.PI * 2)
+    ctx.arc(cx, cy, 20 * pulse, 0, Math.PI * 2)
     ctx.stroke()
 
     // Top status banner
@@ -439,18 +448,81 @@ export class DynamicDisplay {
                 ? `${core ? core.label : 'CORE'} STANDBY`
                 : 'AUX POWER ON'
 
-    ctx.font = 'bold 20px ui-monospace, monospace'
+    ctx.font = 'bold 21px ui-monospace, monospace'
     ctx.textAlign = 'center'
-    ctx.fillText(banner, w / 2, 46)
+    ctx.fillText(banner, cx, 42)
 
-    // Bottom telemetry line
+    // Bottom main telemetry
     ctx.font = 'bold 16px ui-monospace, monospace'
     ctx.textAlign = 'left'
-    ctx.fillText(`PWR ${Math.round(state.powerOutput)}%`, 46, h - 38)
+    ctx.fillText(`PWR ${Math.round(state.powerOutput)}%`, 46, h - 32)
     ctx.textAlign = 'right'
-    ctx.fillText(`RPM ${Math.round(state.rpm)}`, w - 46, h - 38)
+    ctx.fillText(`RPM ${Math.round(state.rpm)}`, w - 46, h - 32)
     ctx.textAlign = 'center'
-    ctx.fillText(`SYNC ${Math.round(state.syncRate)}%`, w / 2, h - 38)
+    ctx.fillText(`SYNC ${Math.round(state.syncRate)}%`, cx, h - 32)
+
+    // Side summary widgets when using wide canopy canvas (768x256)
+    if (w >= 700) {
+      // Left widget: Tachometer + H-Gear
+      const tx = 112
+      const ty = 128
+      const tr = 52
+      const startA = Math.PI * 0.78
+      const span = Math.PI * 1.44
+      ctx.strokeStyle = 'rgba(70,95,115,0.55)'
+      ctx.lineWidth = 7
+      ctx.beginPath()
+      ctx.arc(tx, ty, tr, startA, startA + span)
+      ctx.stroke()
+      ctx.strokeStyle = '#ff3d47'
+      ctx.beginPath()
+      ctx.arc(tx, ty, tr, startA + span * 0.78, startA + span)
+      ctx.stroke()
+      const rpmFrac = Math.max(0, Math.min(1, state.gearbox.engineRpm / 9000))
+      ctx.strokeStyle = rpmFrac > 0.78 ? '#ff444f' : color
+      ctx.beginPath()
+      ctx.arc(tx, ty, tr, startA, startA + span * rpmFrac)
+      ctx.stroke()
+      ctx.fillStyle = state.gearbox.gear === 'R' ? '#ff6b6b' : '#ffffff'
+      ctx.font = 'bold 42px ui-monospace, monospace'
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.fillText(state.gearbox.gear, tx, ty - 2)
+      ctx.fillStyle = color
+      ctx.font = 'bold 12px ui-monospace, monospace'
+      ctx.fillText(`${Math.round(state.gearbox.engineRpm)} RPM`, tx, ty + 38)
+
+      // Right widget: Compact 6-Chamber Revolver + Blade status
+      const rx = w - 112
+      const ry = 122
+      const rr = 34
+      ctx.strokeStyle = state.revolver.open ? '#ffcf5c' : color
+      ctx.lineWidth = 2
+      ctx.beginPath()
+      ctx.arc(rx, ry, rr + 14, 0, Math.PI * 2)
+      ctx.stroke()
+      for (let i = 0; i < 6; i++) {
+        const a = -Math.PI / 2 + i * (Math.PI / 3) + state.revolver.cylinderAngle
+        const chX = rx + Math.cos(a) * rr
+        const chY = ry + Math.sin(a) * rr
+        const st = state.revolver.chambers[i]
+        ctx.beginPath()
+        ctx.arc(chX, chY, 8.5, 0, Math.PI * 2)
+        ctx.fillStyle = st === 'loaded' ? '#ffd166' : st === 'spent' ? '#5a3a28' : 'rgba(12,18,24,0.75)'
+        ctx.fill()
+        ctx.strokeStyle = st === 'loaded' ? '#fff6c2' : st === 'spent' ? '#b06d44' : 'rgba(140,175,200,0.4)'
+        ctx.lineWidth = 1.6
+        ctx.stroke()
+      }
+      ctx.fillStyle = surge ? '#9afff7' : state.sword.locked ? '#42ff88' : '#b8cbd8'
+      ctx.font = 'bold 13px ui-monospace, monospace'
+      ctx.fillText(surge ? 'BLADE SURGE' : state.sword.locked ? 'BLADE LOCK' : 'BLADE OUT', rx, 188)
+      const loaded = state.revolver.chambers.filter((c) => c === 'loaded').length
+      ctx.fillStyle = state.revolver.open ? '#ffcf5c' : '#d8eaf5'
+      ctx.font = 'bold 12px ui-monospace, monospace'
+      ctx.fillText(state.revolver.open ? 'CYL OPEN' : `REV ${loaded}/6`, rx, 206)
+      ctx.textBaseline = 'alphabetic'
+    }
 
     this.texture.needsUpdate = true
   }
@@ -794,6 +866,174 @@ export function makeHGatePlateTexture(): THREE.CanvasTexture {
     ctx.fillStyle = col
     ctx.fillText(txt, lx, ly)
   }
+
+  const tex = new THREE.CanvasTexture(c)
+  tex.colorSpace = THREE.SRGBColorSpace
+  return tex
+}
+
+export function makeDoorArmorTexture(side: 'L' | 'R'): THREE.CanvasTexture {
+  const c = document.createElement('canvas')
+  c.width = 512
+  c.height = 1024
+  const ctx = c.getContext('2d')!
+
+  // Heavy painted steel blast-door armor
+  const grad = ctx.createLinearGradient(0, 0, 512, 1024)
+  grad.addColorStop(0, '#3a4654')
+  grad.addColorStop(0.5, '#2b3440')
+  grad.addColorStop(1, '#1e252e')
+  ctx.fillStyle = grad
+  ctx.fillRect(0, 0, 512, 1024)
+
+  // Subtle horizontal brushed wear
+  for (let i = 0; i < 1600; i++) {
+    ctx.fillStyle = Math.random() > 0.5 ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.05)'
+    ctx.fillRect(Math.random() * 512, Math.random() * 1024, 24 + Math.random() * 120, 1.5)
+  }
+
+  // Thick armored panel seams
+  ctx.strokeStyle = 'rgba(0,0,0,0.52)'
+  ctx.lineWidth = 6
+  ctx.strokeRect(18, 18, 476, 988)
+  ctx.beginPath()
+  ctx.moveTo(18, 340); ctx.lineTo(494, 340)
+  ctx.moveTo(18, 690); ctx.lineTo(494, 690)
+  ctx.stroke()
+
+  ctx.strokeStyle = 'rgba(255,255,255,0.09)'
+  ctx.lineWidth = 2
+  ctx.beginPath()
+  ctx.moveTo(18, 345); ctx.lineTo(494, 345)
+  ctx.moveTo(18, 695); ctx.lineTo(494, 695)
+  ctx.stroke()
+
+  // Diagonal caution stripes top & bottom
+  const drawHazard = (y: number, h: number) => {
+    ctx.save()
+    ctx.beginPath()
+    ctx.rect(24, y, 464, h)
+    ctx.clip()
+    ctx.fillStyle = '#d99e12'
+    ctx.fillRect(24, y, 464, h)
+    ctx.fillStyle = '#181b20'
+    for (let x = -40; x < 560; x += 48) {
+      ctx.beginPath()
+      ctx.moveTo(x, y + h)
+      ctx.lineTo(x + 24, y + h)
+      ctx.lineTo(x + 56, y)
+      ctx.lineTo(x + 32, y)
+      ctx.closePath()
+      ctx.fill()
+    }
+    ctx.restore()
+  }
+  drawHazard(34, 42)
+  drawHazard(948, 42)
+
+  // Corner & seam rivets
+  const rivetXs = [44, 256, 468]
+  const rivetYs = [108, 316, 372, 666, 722, 920]
+  for (const ry of rivetYs) {
+    for (const rx of rivetXs) {
+      ctx.fillStyle = '#14191f'
+      ctx.beginPath()
+      ctx.arc(rx, ry, 9, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.fillStyle = '#6f7d8d'
+      ctx.beginPath()
+      ctx.arc(rx - 2, ry - 2, 5.5, 0, Math.PI * 2)
+      ctx.fill()
+    }
+  }
+
+  // Painted military stencils
+  ctx.fillStyle = '#d8e3ec'
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.font = 'bold 42px ui-monospace, monospace'
+  ctx.fillText(side === 'L' ? 'CORE-' : '-DECK', side === 'L' ? 360 : 152, 210)
+  ctx.fillStyle = '#ffcf5c'
+  ctx.font = 'bold 26px ui-monospace, monospace'
+  ctx.fillText(side === 'L' ? 'PORT BAY // L-01' : 'STBD BAY // R-02', 256, 275)
+
+  // Center hatch seam warning band (clear of central lock handwheel)
+  ctx.fillStyle = '#ffcf5c'
+  ctx.font = 'bold 24px ui-monospace, monospace'
+  ctx.fillText(side === 'L' ? 'TAP LOCK ▸' : '◂ TAP LOCK', side === 'L' ? 235 : 277, 622)
+
+  ctx.fillStyle = 'rgba(220,235,248,0.68)'
+  ctx.font = 'bold 20px ui-monospace, monospace'
+  ctx.fillText('PRESSURIZED HATCH', 256, 800)
+  ctx.fillText('CLAMSHELL MK-II', 256, 834)
+
+  const tex = new THREE.CanvasTexture(c)
+  tex.colorSpace = THREE.SRGBColorSpace
+  return tex
+}
+
+export function makeDialScaleTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas')
+  c.width = 256
+  c.height = 256
+  const ctx = c.getContext('2d')!
+  ctx.clearRect(0, 0, 256, 256)
+  ctx.translate(128, 128)
+  for (let i = 0; i <= 20; i++) {
+    const a = (i / 20) * Math.PI * 1.65 - Math.PI * 1.325
+    const major = i % 2 === 0
+    ctx.strokeStyle = i >= 16 ? '#ff5555' : major ? '#dff2ff' : 'rgba(180,210,230,0.5)'
+    ctx.lineWidth = major ? 3.5 : 1.8
+    ctx.beginPath()
+    ctx.moveTo(Math.cos(a) * (major ? 96 : 104), Math.sin(a) * (major ? 96 : 104))
+    ctx.lineTo(Math.cos(a) * 118, Math.sin(a) * 118)
+    ctx.stroke()
+  }
+  const tex = new THREE.CanvasTexture(c)
+  tex.colorSpace = THREE.SRGBColorSpace
+  return tex
+}
+
+export function makeLinearScaleTexture(
+  labels: string[],
+  greenMin?: number,
+  greenMax?: number,
+): THREE.CanvasTexture {
+  const c = document.createElement('canvas')
+  c.width = 128
+  c.height = 256
+  const ctx = c.getContext('2d')!
+  ctx.fillStyle = '#141920'
+  ctx.fillRect(0, 0, 128, 256)
+
+  if (greenMin !== undefined && greenMax !== undefined) {
+    const yTop = 232 - greenMax * 208
+    const yBot = 232 - greenMin * 208
+    ctx.fillStyle = 'rgba(57, 242, 122, 0.35)'
+    ctx.fillRect(10, yTop, 28, yBot - yTop)
+    ctx.fillStyle = '#39f27a'
+    ctx.fillRect(10, yTop, 8, yBot - yTop)
+  }
+
+  for (let i = 0; i <= 10; i++) {
+    const y = 232 - i * 20.8
+    const major = i % 2 === 0
+    ctx.strokeStyle = i >= 9 ? '#ff4a52' : major ? '#dce9f2' : 'rgba(170,195,215,0.45)'
+    ctx.lineWidth = major ? 3 : 1.5
+    ctx.beginPath()
+    ctx.moveTo(major ? 22 : 32, y)
+    ctx.lineTo(60, y)
+    ctx.stroke()
+  }
+
+  ctx.fillStyle = '#dcebf5'
+  ctx.font = 'bold 20px ui-monospace, monospace'
+  ctx.textAlign = 'left'
+  ctx.textBaseline = 'middle'
+  labels.forEach((txt, idx) => {
+    const frac = idx / Math.max(1, labels.length - 1)
+    ctx.fillText(txt, 68, 232 - frac * 208)
+  })
 
   const tex = new THREE.CanvasTexture(c)
   tex.colorSpace = THREE.SRGBColorSpace

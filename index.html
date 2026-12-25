@@ -7,12 +7,12 @@
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
     <meta name="theme-color" content="#0b1017" />
-    <title>CORE-DECK // 3D Mecha Cockpit</title>
+    <title>CORE-DECK // 3D Clamshell Cockpit</title>
     <link rel="stylesheet" href="./src/style.css" />
   </head>
   <body>
     <div id="app">
-      <div id="cockpit-canvas" aria-label="3Dコックピット"></div>
+      <div id="cockpit-canvas" aria-label="3D観音開きコックピット"></div>
 
       <header id="top-bar">
         <div class="brand-group">
@@ -20,16 +20,23 @@
           <span id="status-pill" class="status-pill state-dark">DARK</span>
         </div>
         <div class="ctrl-group">
-          <button id="btn-deck" type="button" class="hud-btn deck-btn" title="デッキ切替">ARMS</button>
+          <button id="btn-hatch" type="button" class="hud-btn hatch-btn" title="観音開きハッチ開閉">OPEN</button>
+          <div id="wing-switch" class="wing-switch hidden">
+            <button id="btn-wing-l" type="button" class="hud-btn wing-btn" title="左ドア">L</button>
+            <button id="btn-wing-c" type="button" class="hud-btn wing-btn active" title="中央">C</button>
+            <button id="btn-wing-r" type="button" class="hud-btn wing-btn" title="右ドア">R</button>
+          </div>
           <button id="btn-guide" type="button" class="hud-btn active" title="ガイド表示">GUIDE</button>
-          <button id="btn-repair" type="button" class="hud-btn" title="ガラス＆整備リセット">REPAIR</button>
+          <button id="btn-repair" type="button" class="hud-btn" title="ガラス＆整備リセット">FIX</button>
           <button id="btn-shutdown" type="button" class="hud-btn" title="全系統停止">OFF</button>
           <button id="btn-sfx" type="button" class="hud-btn" title="音切替">SFX</button>
           <button id="btn-quality" type="button" class="hud-btn" title="画質切替">HQ</button>
         </div>
       </header>
 
-      <button id="deck-edge-tab" type="button" class="deck-edge-tab" aria-label="デッキ切替">ARMS ▸</button>
+      <button id="edge-left" type="button" class="edge-tab edge-left hidden" aria-label="左ドアへ">◂ L</button>
+      <button id="edge-right" type="button" class="edge-tab edge-right hidden" aria-label="右ドアへ">R ▸</button>
+
       <div id="guide-strip" class="guide-strip" role="status" aria-live="polite"></div>
       <div id="event-toast" class="event-toast hidden" role="alert"></div>
     </div>

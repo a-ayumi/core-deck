@@ -72,6 +72,7 @@ export const GEAR_POSITIONS: Record<
 export const REVOLVER_CHAMBERS = 6
 export const SWORD_SURGE_DURATION = 1.6
 export const SWORD_CLAMP_SPEED = 8.0
+export const HATCH_SPEED = 1.45
 
 export const THROTTLE_DETENTS: readonly number[] = [0, 0.33, 0.67, 1.0]
 

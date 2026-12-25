@@ -17,7 +17,7 @@ export type GearPosition = 'R' | 'N' | '1' | '2' | '3' | '4' | '5'
 
 export type ChamberState = 'empty' | 'loaded' | 'spent'
 
-export type DeckView = 'main' | 'arms'
+export type DeckView = 'left' | 'center' | 'right'
 
 export type QualityMode = 'high' | 'low'
 
@@ -39,6 +39,11 @@ export interface CoreSpec {
 
 export interface CockpitState {
   powerState: PowerState
+  hatch: {
+    open: boolean
+    progress: number
+    wheelAngle: number
+  }
   toggles: [boolean, boolean, boolean, boolean]
   safetyCoverOpen: boolean
   ignitionToggle: boolean
@@ -170,6 +175,8 @@ export type CockpitEvent =
   | { type: 'FUSE_BLOW' }
   | { type: 'FUSE_PULL' }
   | { type: 'FUSE_REPLACE' }
+  | { type: 'HATCH_OPEN' }
+  | { type: 'HATCH_CLOSE' }
   | { type: 'SHUTDOWN' }
 
 export type CockpitEventListener = (event: CockpitEvent, state: Readonly<CockpitState>) => void

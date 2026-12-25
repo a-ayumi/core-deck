@@ -16,12 +16,14 @@
 - `src/core/constants.ts` — コア3種・スイッチ・しきい値・バランスの定数集
 - `src/core/engine.ts` — DOM 非依存コックピット状態機械（起動シーケンス・過熱・故障・復旧・ガイドヒント）
 - `src/audio/soundEngine.ts` — Web Audio API プロシージャル合成音＋ベルト待機リズム＋振動ハプティクス
-- `src/scene/textures.ts` — プロシージャル PBR 風 Canvas テクスチャ（金属・警告縞・銘板・ガラス亀裂）＋ライブ CRT/HUD/バイザー描画
-- `src/scene/cockpitScene.ts` — Three.js 3D コックピット・ハンガー背景・物理ギミック7種・パノラマカメラ（スマホ切替／PC 2面並列）
-- `src/scene/armsDeck.ts` — 右側 ARMS デッキ（Hゲート 5MT 変速ギア・剣装填ペデスタル・スイングアウト 6 連装リボルバー・標的ドローン）
-- `src/scene/interaction.ts` — マルチタッチ対応レイキャスト操作（ドラッグ＆タップ併用）
+- `src/scene/textures.ts` — プロシージャル PBR 風 Canvas テクスチャ（金属・警告縞・銘板・ガラス亀裂・装甲ハッチ・目盛）＋ライブ CRT/ワイド HUD/バイザー描画
+- `src/scene/parts.ts` — 高精細 3D ハードウェア部品キット（ジュエル LED・航空機ガード付トグル・ミサイルカバー IGN・マッシュルームボタン・コア・トリガーガード）
+- `src/scene/leftDoor.ts` — 観音開き左ドア（装甲ハッチ＋4本スポークロックハンドル＋4連ガードトグル＋IGN＋16溝ダイヤル＋目盛付PSI＋歯車クランク＋5MT Hゲート変速ギア）
+- `src/scene/rightDoor.ts` — 観音開き右ドア（装甲ハッチ＋フルサイズ剣装填ペデスタル＋フルーテッド6連装スイングアウトリボルバー＋トリガーガード＋空薬莢プール）
+- `src/scene/cockpitScene.ts` — Three.js 3D 観音開き3翼コックピット・油圧ピストン・ハンガー背景（標的ドローン＆パイロン）・カメラ制御（スマホ L/C/R 切替・PC 3翼パノラマ）
+- `src/scene/interaction.ts` — マルチタッチ対応レイキャスト操作（ハッチ開閉ゲーティング・3D傾斜 H ゲート平面交差）
 - `src/main.ts` — 統合エントリポイント・HUD同期（`textContent` のみ）・デバッグ入口 `window.__coreDeck`
-- `tools/test/verify.py` — Playwright 自動検証（エラー検査・状態遷移テスト・スマホ/PC 撮影）
+- `tools/test/verify.py` — Playwright 自動検証（エラー検査・ハッチ開閉＆3翼状態遷移テスト・スマホ/PC 9枚撮影）
 
 ## ルール
 - **デザイン・名称・音声はすべてオリジナル**。実在作品やキャラクターの意匠・音声は一切使用しない
@@ -33,4 +35,4 @@
 - **報告の型**：「変えたこと → 確かめたこと → 確かめていないこと → 次」
 
 ## デバッグの入口
-- `window.__coreDeck`：`.engine` / `.state()` / `.step(dt, n)` / `.coldStartSequence()` / `.setQuality('high'|'low')` / `.setMuted(bool)` / `.setDeck('main'|'arms')` / `.toggle(idx)` / `.insertCore(id)` / `.lockCore(bool)` / `.setDialFreq(v)` / `.setPressure(v)` / `.crankSpin(delta)` / `.setSafetyCover(bool)` / `.setIgnition(bool)` / `.setThrottle(l, r)` / `.setShift(gate)` / `.setGear('1'|'2'|'3'|'4'|'5'|'N'|'R')` / `.insertSword()` / `.drawSword()` / `.swordSurge()` / `.setRevolverOpen(bool)` / `.loadRevolver()` / `.ejectRevolver()` / `.spinRevolver(rad)` / `.fireRevolver()` / `.hitGlass()` / `.pressOverride()` / `.repairGlass()` / `.setVisor(bool)` / `.pullVent()` / `.pullFuse()` / `.replaceFuse()` / `.toggleCable()` / `.shutdown()`
+- `window.__coreDeck`：`.engine` / `.state()` / `.step(dt, n)` / `.coldStartSequence()` / `.setQuality('high'|'low')` / `.setMuted(bool)` / `.setHatchOpen(bool, instant?)` / `.toggleHatch()` / `.setDeck('left'|'center'|'right', instant?)` / `.toggle(idx)` / `.insertCore(id)` / `.lockCore(bool)` / `.setDialFreq(v)` / `.setPressure(v)` / `.crankSpin(delta)` / `.setSafetyCover(bool)` / `.setIgnition(bool)` / `.setThrottle(l, r)` / `.setShift(gate)` / `.setGear('1'|'2'|'3'|'4'|'5'|'N'|'R')` / `.insertSword()` / `.drawSword()` / `.swordSurge()` / `.setRevolverOpen(bool)` / `.loadRevolver()` / `.ejectRevolver()` / `.spinRevolver(rad)` / `.fireRevolver()` / `.hitGlass()` / `.pressOverride()` / `.repairGlass()` / `.setVisor(bool)` / `.pullVent()` / `.pullFuse()` / `.replaceFuse()` / `.toggleCable()` / `.shutdown()`

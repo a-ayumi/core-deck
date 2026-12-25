@@ -413,6 +413,28 @@ export class SoundEngine {
         this.vibrate(14)
         break
       }
+      case 'HATCH_OPEN': {
+        // Lock wheel click-clack -> pneumatic seal hiss -> twin rising hydraulic servos -> heavy open stop
+        this.noise(0.045, 'bandpass', 1800, 720, 4, 0.26)
+        this.tone(240, 120, 0.09, 'triangle', 0.14)
+        this.noise(0.45, 'bandpass', 2200, 900, 2.2, 0.24, 0.09)
+        this.tone(110, 240, 0.56, 'sawtooth', 0.09, 0.12)
+        this.tone(165, 340, 0.56, 'triangle', 0.07, 0.14)
+        this.tone(92, 42, 0.2, 'sawtooth', 0.2, 0.65)
+        this.noise(0.11, 'lowpass', 680, 160, 2.5, 0.34, 0.65)
+        this.vibrate([28, 22, 40, 24, 80])
+        break
+      }
+      case 'HATCH_CLOSE': {
+        // Hydraulic fold -> heavy twin slam -> pressure lock seal
+        this.tone(260, 110, 0.48, 'sawtooth', 0.08)
+        this.noise(0.32, 'bandpass', 1400, 620, 3, 0.18, 0.04)
+        this.tone(130, 44, 0.24, 'sawtooth', 0.26, 0.54)
+        this.noise(0.14, 'lowpass', 720, 140, 2.2, 0.42, 0.54)
+        this.noise(0.05, 'bandpass', 2100, 900, 5, 0.22, 0.66)
+        this.vibrate([40, 25, 95])
+        break
+      }
     }
   }
 
