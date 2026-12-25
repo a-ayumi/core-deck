@@ -58,6 +58,14 @@ function eventLabel(ev: CockpitEvent): string | null {
       return 'RETINA VERIFIED'
     case 'AUTH_SIGIL_LOCK':
       return 'SIGIL SEAL ENGAGED'
+    case 'LIMITER_UNLOCK':
+      return 'BAYONET UNLOCKED // PULL OUT!'
+    case 'LIMITER_EXTRACT':
+      return 'SAFETY LIMITER EXTRACTED (+PWR!)'
+    case 'LIMITER_REINSERT':
+      return 'SAFETY LIMITER RE-LOCKED'
+    case 'PEDAL_PRESS':
+      return `RUDDER BOOST (${ev.side})`
     case 'HATCH_OPEN':
       return 'GEARS DISENGAGED // COCKPIT DEPLOYED'
     case 'HATCH_CLOSE':
@@ -355,6 +363,9 @@ declare global {
       pullFuse: () => void
       replaceFuse: () => void
       toggleCable: () => boolean
+      interactLimiter: () => void
+      flipOverheadToggle: (idx: number) => void
+      pressPedal: (side: 'L' | 'R') => void
       shutdown: (repairGlass?: boolean) => void
     }
   }
@@ -460,5 +471,8 @@ window.__coreDeck = {
   pullFuse: () => engine.pullFuse(),
   replaceFuse: () => engine.replaceFuse(),
   toggleCable: () => engine.toggleCable(),
+  interactLimiter: () => engine.interactLimiter(),
+  flipOverheadToggle: (idx: number) => engine.flipOverheadToggle(idx),
+  pressPedal: (side: 'L' | 'R') => engine.pressPedal(side),
   shutdown: (repairGlass = false) => engine.shutdown(repairGlass),
 }

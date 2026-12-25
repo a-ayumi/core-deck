@@ -17,14 +17,15 @@
 - `src/core/engine.ts` — DOM 非依存コックピット状態機械（起動シーケンス・過熱・故障・復旧・ガイドヒント）
 - `src/audio/soundEngine.ts` — Web Audio API プロシージャル合成音＋ベルト待機リズム＋振動ハプティクス
 - `src/scene/textures.ts` — プロシージャル PBR 風 Canvas テクスチャ（金属・警告縞・銘板・ガラス亀裂・装甲ハッチ・目盛）＋ライブ CRT/ワイド HUD/バイザー/パスコード LCD/角膜スキャナー描画
-- `src/scene/parts.ts` — 高精細 3D ハードウェア部品キット（ジュエル LED・航空機ガード付トグル・ミサイルカバー IGN・マッシュルームボタン・コア・トリガーガード）
+- `src/scene/parts.ts` — 高精細 3D ハードウェア部品キット（ジュエル LED・墨入れエッジ線・航空機ガード付トグル・ミサイルカバー IGN・マッシュルームボタン・コア・トリガーガード）
+- `src/scene/sculpted.ts` — `ExtrudeGeometry` / `LatheGeometry` による非ブロック彫刻SF部品（肉抜き穴付ハイパーブレード・曲線油圧クランプ爪・多角形リボルバーシュラウド＆ハンマー・回して引き抜くバヨネット式リミッター解除栓・肉抜き穴付ラダーペダル）
 - `src/scene/greebles.ts` — 機械装飾プロシージャルビルダー（平歯車・幾何学紋章・多色配線束＆クランプ・油圧配管＆フランジ・冷却ルーバー・ネジ列・工業ステンシル銘板）
-- `src/scene/leftDoor.ts` — 左ドア（外面：パスコードキーパッド `0428`・噛み合い歯車＆鋸歯シーム／内面：4連ガードトグル・IGN・16溝ダイヤル・目盛付PSI・歯車クランク・5MT Hゲート・配線＆配管装飾・内向き `-130°` 展開）
-- `src/scene/rightDoor.ts` — 右ドア（外面：角膜スキャナー・幾何学紋章ソケット・噛み合い歯車＆鋸歯シーム／内面：剣装填ペデスタル・6連リボルバー・空薬莢プール・配線＆配管装飾・内向き `+130°` 展開）
-- `src/scene/cockpitScene.ts` — Three.js 3D 3翼ラップアラウンド操縦席・油圧ピストン・展開時連続蒸気（64パフ）・中央座席固定の首振りカメラ（スマホ L/C/R・スワイプ対応／PC 3翼パノラマ）
-- `src/scene/interaction.ts` — マルチタッチ対応レイキャスト操作（閉鎖時3段階認証ゲーティング・開放時空背景スワイプ首振り・3D傾斜 H ゲート平面交差）
+- `src/scene/leftDoor.ts` — 左ドア（外面：パスコードキーパッド `0428`・噛み合い歯車＆鋸歯シーム／内面：4連ガードトグル・IGN・16溝ダイヤル・目盛付PSI・歯車クランク・5MT Hゲート・配線＆配管装飾・ワイド重厚 `-144°` 2段階展開）
+- `src/scene/rightDoor.ts` — 右ドア（外面：角膜スキャナー・幾何学紋章ソケット・噛み合い歯車＆鋸歯シーム／内面：彫刻ハイパーブレード＆曲線クランプ・多角形シュラウド6連リボルバー・空薬莢プール・配線＆配管装飾・ワイド重厚 `+144°` 2段階展開）
+- `src/scene/cockpitScene.ts` — Three.js 3D 5面立体コックピット（前・上オーバーヘッド4連トグル＆回して引き抜くリミッター栓・左・右・下フットウェル実動ペダル）・展開時連続蒸気（64パフ）・中央座席固定の5方向首振りカメラ（`U/L/C/R/D`・上下左右スワイプ対応）
+- `src/scene/interaction.ts` — マルチタッチ対応レイキャスト操作（閉鎖時3段階認証・リミッター回転→引抜ドラッグ＆タップ・5面ギミック・空背景4方向スワイプ首振り）
 - `src/main.ts` — 統合エントリポイント・HUD同期（`textContent` のみ）・デバッグ入口 `window.__coreDeck`
-- `tools/test/verify.py` — Playwright 自動検証（エラー検査・3段階認証→歯車＆蒸気展開→首振り視点＆全ギミック検証・スマホ/PC 10枚撮影）
+- `tools/test/verify.py` — Playwright 自動検証（エラー検査・3段階認証→歯車＆蒸気展開→リミッター回転引抜→ペダル＆全5面検証・スマホ/PC 12枚撮影）
 
 ## ルール
 - **デザイン・名称・音声はすべてオリジナル**。実在作品やキャラクターの意匠・音声は一切使用しない
@@ -36,4 +37,4 @@
 - **報告の型**：「変えたこと → 確かめたこと → 確かめていないこと → 次」
 
 ## デバッグの入口
-- `window.__coreDeck`：`.engine` / `.state()` / `.step(dt, n)` / `.coldStartSequence()` / `.setQuality('high'|'low')` / `.setMuted(bool)` / `.setHatchOpen(bool, instant?)` / `.toggleHatch()` / `.pressAuthKey(digit)` / `.startRetinaScan()` / `.insertSigil()` / `.unlockAllAuth(instant?)` / `.resetAuth()` / `.setDeck('left'|'center'|'right', instant?)` / `.toggle(idx)` / `.insertCore(id)` / `.lockCore(bool)` / `.setDialFreq(v)` / `.setPressure(v)` / `.crankSpin(delta)` / `.setSafetyCover(bool)` / `.setIgnition(bool)` / `.setThrottle(l, r)` / `.setShift(gate)` / `.setGear('1'|'2'|'3'|'4'|'5'|'N'|'R')` / `.insertSword()` / `.drawSword()` / `.swordSurge()` / `.setRevolverOpen(bool)` / `.loadRevolver()` / `.ejectRevolver()` / `.spinRevolver(rad)` / `.fireRevolver()` / `.hitGlass()` / `.pressOverride()` / `.repairGlass()` / `.setVisor(bool)` / `.pullVent()` / `.pullFuse()` / `.replaceFuse()` / `.toggleCable()` / `.shutdown()`
+- `window.__coreDeck`：`.engine` / `.state()` / `.step(dt, n)` / `.coldStartSequence()` / `.setQuality('high'|'low')` / `.setMuted(bool)` / `.setHatchOpen(bool, instant?)` / `.toggleHatch()` / `.pressAuthKey(digit)` / `.startRetinaScan()` / `.insertSigil()` / `.unlockAllAuth(instant?)` / `.resetAuth()` / `.setDeck('up'|'left'|'center'|'right'|'down', instant?)` / `.toggle(idx)` / `.flipOverheadToggle(idx)` / `.interactLimiter()` / `.pressPedal('L'|'R')` / `.insertCore(id)` / `.lockCore(bool)` / `.setDialFreq(v)` / `.setPressure(v)` / `.crankSpin(delta)` / `.setSafetyCover(bool)` / `.setIgnition(bool)` / `.setThrottle(l, r)` / `.setShift(gate)` / `.setGear('1'|'2'|'3'|'4'|'5'|'N'|'R')` / `.insertSword()` / `.drawSword()` / `.swordSurge()` / `.setRevolverOpen(bool)` / `.loadRevolver()` / `.ejectRevolver()` / `.spinRevolver(rad)` / `.fireRevolver()` / `.hitGlass()` / `.pressOverride()` / `.repairGlass()` / `.setVisor(bool)` / `.pullVent()` / `.pullFuse()` / `.replaceFuse()` / `.toggleCable()` / `.shutdown()`

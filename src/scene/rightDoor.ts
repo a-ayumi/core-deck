@@ -11,6 +11,12 @@ import {
   makeWireBundle,
 } from './greebles.ts'
 import { addPanelEdges, makeBezelBox, makeDetailedTrigger, makeJeweledLed, makePlate } from './parts.ts'
+import {
+  makeSculptedClampClaw,
+  makeSculptedHyperBlade,
+  makeSculptedRevolverHammer,
+  makeSculptedRevolverShroud,
+} from './sculpted.ts'
 import { DynamicDisplay, makeDoorArmorTexture } from './textures.ts'
 
 interface SpentCasing {
@@ -407,89 +413,12 @@ export class RightDoor {
       col.add(rail)
     }
 
-    // Full-scale sculpted Ignition Sword (slides straight into lower altar cavity!)
-    this.swordGroup = new THREE.Group()
+    // Sculpted Tactical Hyper-Blade (ExtrudeGeometry beveled blade with cutouts + LatheGeometry ergonomic grip!)
+    const builtSword = makeSculptedHyperBlade()
+    this.swordGroup = builtSword.group
     this.swordGroup.position.set(0, 1.32, 0.16)
-
-    // Double-edged diamond-section steel blade (fits fully inside lower altar pedestal!)
-    const steelMat = new THREE.MeshStandardMaterial({ color: 0xdce8f4, roughness: 0.14, metalness: 0.95 })
-    const bladeBody = new THREE.Mesh(new THREE.BoxGeometry(0.38, 1.38, 0.07), steelMat)
-    bladeBody.position.set(0, -0.71, 0)
-    this.swordGroup.add(bladeBody)
-
-    const bladeBevel = new THREE.Mesh(new THREE.BoxGeometry(0.46, 1.34, 0.03), steelMat)
-    bladeBevel.position.set(0, -0.69, -0.01)
-    this.swordGroup.add(bladeBevel)
-
-    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.36, 4), steelMat)
-    tip.rotation.x = Math.PI
-    tip.rotation.y = Math.PI / 4
-    tip.scale.set(1.1, 1.0, 0.25)
-    tip.position.set(0, -1.56, 0)
-    this.swordGroup.add(tip)
-
-    // Glowing plasma fuller core
-    this.swordBladeCoreMat = new THREE.MeshStandardMaterial({
-      color: 0x38e8ff,
-      emissive: 0x22e5ff,
-      emissiveIntensity: 1.0,
-      roughness: 0.15,
-    })
-    const fuller = new THREE.Mesh(new THREE.BoxGeometry(0.11, 1.28, 0.1), this.swordBladeCoreMat)
-    fuller.position.set(0, -0.69, 0.01)
-    this.swordGroup.add(fuller)
-
-    // Layered winged crossguard with central glowing crystal
-    const guardMain = new THREE.Mesh(
-      new THREE.BoxGeometry(1.12, 0.22, 0.26),
-      this.makeMetalMat(0x465464, 0.3, 0.86),
-    )
-    guardMain.position.set(0, 0.04, 0.05)
-    this.swordGroup.add(guardMain)
-
-    for (const side of [-1, 1]) {
-      const wing = new THREE.Mesh(
-        new THREE.BoxGeometry(0.32, 0.16, 0.2),
-        new THREE.MeshStandardMaterial({ color: 0xd9b355, roughness: 0.26, metalness: 0.88 }),
-      )
-      wing.position.set(side * 0.52, 0.1, 0.06)
-      wing.rotation.z = side * 0.36
-      this.swordGroup.add(wing)
-    }
-
-    this.swordGuardGlowMat = new THREE.MeshStandardMaterial({
-      color: 0x38e8ff,
-      emissive: 0x22e5ff,
-      emissiveIntensity: 0.9,
-    })
-    const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.13, 0), this.swordGuardGlowMat)
-    gem.position.set(0, 0.04, 0.22)
-    this.swordGroup.add(gem)
-
-    // Diamond-wrapped handle grip + brass bands + octagonal pommel
-    const grip = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.085, 0.095, 0.72, 10),
-      new THREE.MeshStandardMaterial({ color: 0x242930, roughness: 0.65, metalness: 0.28 }),
-    )
-    grip.position.set(0, 0.48, 0.05)
-    this.swordGroup.add(grip)
-
-    for (let i = 0; i < 4; i++) {
-      const band = new THREE.Mesh(
-        new THREE.TorusGeometry(0.096, 0.02, 6, 14),
-        new THREE.MeshStandardMaterial({ color: 0xd9b355, roughness: 0.28, metalness: 0.86 }),
-      )
-      band.rotation.x = Math.PI / 2
-      band.position.set(0, 0.28 + i * 0.14, 0.05)
-      this.swordGroup.add(band)
-    }
-
-    const pommel = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.16, 0),
-      new THREE.MeshStandardMaterial({ color: 0xd9b355, roughness: 0.26, metalness: 0.88 }),
-    )
-    pommel.position.set(0, 0.92, 0.05)
-    this.swordGroup.add(pommel)
+    this.swordBladeCoreMat = builtSword.bladeCoreMat
+    this.swordGuardGlowMat = builtSword.guardGlowMat
     col.add(this.swordGroup)
 
     // Armored lower altar pedestal housing (sits forward in Z to occlude blade cleanly)
@@ -499,7 +428,7 @@ export class RightDoor {
 
     const collar = new THREE.Mesh(
       new THREE.BoxGeometry(1.42, 0.16, 0.52),
-      new THREE.MeshStandardMaterial({ map: this.hazardTex, roughness: 0.48 }),
+      new THREE.MeshStandardMaterial({ map: this.hazardTex, roughness: 0.58 }),
     )
     collar.position.set(0, -0.06, 0.3)
     col.add(collar)
@@ -528,20 +457,13 @@ export class RightDoor {
     pedLbl.position.set(0, -1.86, 0.545)
     col.add(pedLbl)
 
-    // Articulated hydraulic locking claws
-    const clawMat = new THREE.MeshStandardMaterial({ color: 0xcbd4df, roughness: 0.24, metalness: 0.9 })
-    this.swordClampL = new THREE.Group()
+    // Sculpted curved hydraulic talon locking claws (replaces blocky boxes!)
+    this.swordClampL = makeSculptedClampClaw(-1)
     this.swordClampL.position.set(-0.62, 0.02, 0.38)
-    const clL = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.46, 0.18), clawMat)
-    clL.position.y = 0.22
-    this.swordClampL.add(clL)
     col.add(this.swordClampL)
 
-    this.swordClampR = new THREE.Group()
+    this.swordClampR = makeSculptedClampClaw(1)
     this.swordClampR.position.set(0.62, 0.02, 0.38)
-    const clR = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.46, 0.18), clawMat)
-    clR.position.y = 0.22
-    this.swordClampR.add(clR)
     col.add(this.swordClampR)
 
     this.swordAuraLight = new THREE.PointLight(0x22e5ff, 0, 5.5, 1.5)
@@ -571,18 +493,15 @@ export class RightDoor {
       this.revolverStatusLeds.push(led.mat)
     }
 
-    // Recessed cylinder bay + ventilated steel barrel shroud + spurred hammer
+    // Recessed cylinder bay + sculpted polygonal barrel shroud + curved-spur hammer
     const housing = new THREE.Mesh(
       new THREE.BoxGeometry(1.76, 1.66, 0.22),
-      new THREE.MeshStandardMaterial({ color: 0x10141a, roughness: 0.75, metalness: 0.45 }),
+      new THREE.MeshStandardMaterial({ color: 0x10141a, roughness: 0.78, metalness: 0.42 }),
     )
     housing.position.set(0, 0.32, 0.04)
     bay.add(housing)
 
-    const shroud = new THREE.Mesh(
-      new THREE.BoxGeometry(0.38, 0.3, 0.64),
-      this.makeMetalMat(0x5f6c7c, 0.26, 0.9),
-    )
+    const shroud = makeSculptedRevolverShroud(this.metalTex)
     shroud.position.set(0, 1.02, 0.32)
     bay.add(shroud)
 
@@ -591,16 +510,13 @@ export class RightDoor {
       new THREE.MeshStandardMaterial({ color: 0x050608, roughness: 0.9 }),
     )
     muzzle.rotation.x = Math.PI / 2
-    muzzle.position.set(0, 1.02, 0.63)
+    muzzle.position.set(0, 1.02, 0.65)
     bay.add(muzzle)
 
     this.hammerPivot = new THREE.Group()
     this.hammerPivot.position.set(0, 0.9, 0.2)
-    const hammer = new THREE.Mesh(
-      new THREE.BoxGeometry(0.13, 0.32, 0.2),
-      new THREE.MeshStandardMaterial({ color: 0xd0dae5, roughness: 0.22, metalness: 0.92 }),
-    )
-    hammer.position.set(0, 0.14, 0.06)
+    const hammer = makeSculptedRevolverHammer()
+    hammer.position.set(0, 0.02, 0.04)
     this.hammerPivot.add(hammer)
     bay.add(this.hammerPivot)
 

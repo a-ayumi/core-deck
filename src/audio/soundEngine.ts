@@ -481,6 +481,50 @@ export class SoundEngine {
         this.vibrate([40, 22, 65])
         break
       }
+      case 'OVERHEAD_TOGGLE': {
+        this.noise(0.03, 'bandpass', event.value ? 2800 : 1950, 1200, 4.5, 0.22)
+        this.tone(event.value ? 620 : 390, event.value ? 890 : 250, 0.045, 'square', 0.065)
+        this.vibrate(16)
+        break
+      }
+      case 'LIMITER_TWIST': {
+        this.noise(0.024, 'bandpass', 1900, 850, 5, 0.22)
+        this.tone(240 + event.twist * 180, 140, 0.035, 'sawtooth', 0.08)
+        this.vibrate(12)
+        break
+      }
+      case 'LIMITER_UNLOCK': {
+        // Heavy steel bayonet lug disengaging + short hiss
+        this.noise(0.055, 'bandpass', 1200, 380, 4, 0.32)
+        this.tone(180, 74, 0.12, 'sawtooth', 0.18)
+        this.noise(0.28, 'bandpass', 2600, 780, 1.8, 0.22, 0.05)
+        this.tone(520, 780, 0.14, 'triangle', 0.09, 0.08)
+        this.vibrate([32, 18, 48])
+        break
+      }
+      case 'LIMITER_EXTRACT': {
+        // Pneumatic pop + pressurized steam rush + ascending power-limiter-off chime!
+        this.tone(92, 36, 0.22, 'sawtooth', 0.26)
+        this.noise(0.75, 'bandpass', 2900, 520, 1.3, 0.36, 0.02)
+        this.tone(330, 660, 0.24, 'triangle', 0.11, 0.08)
+        this.tone(660, 1320, 0.32, 'sine', 0.1, 0.18)
+        this.vibrate([55, 22, 85])
+        break
+      }
+      case 'LIMITER_REINSERT': {
+        this.noise(0.08, 'lowpass', 980, 240, 3.2, 0.34)
+        this.tone(160, 64, 0.15, 'sawtooth', 0.2)
+        this.tone(440, 280, 0.12, 'triangle', 0.09, 0.09)
+        this.vibrate([28, 20, 42])
+        break
+      }
+      case 'PEDAL_PRESS': {
+        // Hydraulic rudder stomp + thruster burst
+        this.tone(event.side === 'L' ? 112 : 126, 46, 0.2, 'sawtooth', 0.22)
+        this.noise(0.24, 'lowpass', 1400, 280, 1.6, 0.32)
+        this.vibrate([36, 16, 22])
+        break
+      }
     }
   }
 

@@ -67,4 +67,12 @@
 - **ビルド**：`npm run typecheck && npm run build` 成功（`dist/index.html` 2.99 kB / `dist/assets/index-ClTWaFl1.css` 4.52 kB / `dist/assets/index-bgqiVyQg.js` 708.57 kB, gzip 182.58 kB）
 - **自動検証（`tools/test/verify.py`）**：終了コード `0`・エラー `0`・WebGL/Three 警告 `0`。スマホ（`02b_phone_up_overhead`, `02c_phone_down_footwell`, `03_phone_active_visor`）＆PC（`07_desktop_clamshell_open`）を目視確認済み
 
+## 10. Phase 1.9 回して引き抜くリミッター栓・5面フル実動化・非ブロック立体彫刻（2026-12-25 計測）
+- **「回して引き抜く」バヨネット式リミッター解除栓（天井オーバーヘッド）**：`LatheGeometry` の段付きソケット＆ローレット回転カラー＋`ExtrudeGeometry` の指掛け穴付Tハンドルで造形。回転ドラッグ（または1タップ目）で180°バヨネット爪を解放→下方向ドラッグ（または2タップ目）で発光コアロッドごと手前へ引き抜き、蒸気噴出＋出力 `+18%` ブースト解放（再押し込みロック可）
+- **5面フル実動化**：天井に4連ガード付トグル（`O2 / PSI / RAD / ECM`）、足元にタップ踏み込み可能な油圧ラダーペダル2基（`RUDDER BOOST L/R`）を実装
+- **脱ブロック立体彫刻（`src/scene/sculpted.ts`）**：剣（肉抜き穴＆面取りベベル刃・翼状メカ鍔・旋盤削り出しクビレ柄）、曲線油圧クランプ爪、多角形リボルバーシュラウド＆曲線スパーハンマー、肉抜き穴付ラダーペダルをすべて `ExtrudeGeometry` / `LatheGeometry` で再造形
+- **ビルド**：`npm run typecheck && npm run build` 成功（`dist/assets/index-ixsOcCcW.js` 737.69 kB, gzip 191.91 kB）
+- **自動検証（`tools/test/verify.py`）**：終了コード `0`・エラー `0`・WebGL/Three 警告 `0`。リミッター回転→引抜（`limiter.extracted: true`）・天井トグル・左ペダル踏み込み（`pedals.left > 0.5`）まで全項目合格、`02b` / `02c` / `05` / `07` を目視確認済み
+
+
 

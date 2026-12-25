@@ -139,20 +139,30 @@ def main():
             page.wait_for_timeout(150)
             page.screenshot(path=str(out_dir / "02_phone_left_door.png"))
 
-            # 2b. Seated Head-Tilt UP (Overhead Ceiling Canopy) & DOWN (Footwell Pedals)
+            # 2b. Seated Head-Tilt UP (Overhead Ceiling Canopy: flip toggle + TWIST -> PULL Safety Limiter!)
             page.evaluate("""() => {
                 const d = window.__coreDeck;
                 d.setDeck('up', true);
-                d.step(0.04, 4);
+                d.flipOverheadToggle(2);
+                d.interactLimiter(); // Twist 180° bayonet unlock!
+                d.step(0.04, 12);
+                d.interactLimiter(); // Pull rod out!
+                d.step(0.04, 14);
             }""")
+            s_up = page.evaluate("() => window.__coreDeck.state()")
+            assert s_up["limiter"]["unlocked"] is True and s_up["limiter"]["extracted"] is True, f"expected limiter extracted, got {s_up['limiter']}"
             page.wait_for_timeout(120)
             page.screenshot(path=str(out_dir / "02b_phone_up_overhead.png"))
 
+            # 2c. Seated Head-Tilt DOWN (Footwell Pedals: stomp left pedal!)
             page.evaluate("""() => {
                 const d = window.__coreDeck;
                 d.setDeck('down', true);
-                d.step(0.04, 4);
+                d.pressPedal('L');
+                d.step(0.02, 2);
             }""")
+            s_down = page.evaluate("() => window.__coreDeck.state()")
+            assert s_down["pedals"]["left"] > 0.5, f"expected left pedal pressed, got {s_down['pedals']}"
             page.wait_for_timeout(120)
             page.screenshot(path=str(out_dir / "02c_phone_down_footwell.png"))
 

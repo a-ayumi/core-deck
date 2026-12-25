@@ -14,10 +14,12 @@ import {
   makeBezelBox,
   makeDetailedCoreCartridge,
   makeDetailedMushroomButton,
+  makeDetailedToggle,
   makeJeweledLed,
   makePlate,
 } from './parts.ts'
 import { RightDoor } from './rightDoor.ts'
+import { makeSculptedPedal, makeSculptedTwistPullLimiter } from './sculpted.ts'
 import {
   DynamicDisplay,
   makeArmorBumpTexture,
@@ -112,9 +114,14 @@ export class CockpitScene {
   private slashBeamMesh!: THREE.Mesh
   private slashBeamMat!: THREE.MeshBasicMaterial
 
-  // 5-Face Cockpit: Overhead Ceiling & Footwell Floor deployable groups
+  // 5-Face Cockpit: Overhead Ceiling (Toggles + Twist-Pull Limiter) & Footwell Floor (Interactive Pedals)
   private overheadPivot!: THREE.Group
+  private overheadTogglePivots: THREE.Group[] = []
   private overheadLeds: THREE.MeshStandardMaterial[] = []
+  private limiterRodGroup!: THREE.Group
+  private limiterRingMat!: THREE.MeshStandardMaterial
+  private limiterCoreMat!: THREE.MeshStandardMaterial
+  private limiterLedMat!: THREE.MeshStandardMaterial
   private footwellPivot!: THREE.Group
   private pedalL!: THREE.Group
   private pedalR!: THREE.Group
@@ -1003,49 +1010,61 @@ export class CockpitScene {
     pod.position.set(0, -0.02, 1.65)
     pod.rotation.x = Math.PI / 2
 
-    pod.add(makeBezelBox(3.48, 2.15, 0.16, 0x1e252e, 0x526070, this.metalTex, true))
+    pod.add(makeBezelBox(3.56, 2.26, 0.16, 0x1e252e, 0x526070, this.metalTex, true))
 
-    const hdr = makePlate('OVERHEAD // LIFE SUPPORT & ECM', 2.48, 0.24, '#38e8ff', '#0e161d')
-    hdr.position.set(0, 0.84, 0.11)
+    const hdr = makePlate('OVERHEAD // AUX SWITCHES & LIMITER', 2.86, 0.24, '#38e8ff', '#0e161d')
+    hdr.position.set(0, 0.92, 0.11)
     pod.add(hdr)
 
-    // 4 overhead annunciator LEDs + labels
-    const labels = ['O2 FLOW', 'CABIN PSI', 'RADAR', 'EJECT']
-    const colors = [0x39f27a, 0x38e8ff, 0xffcf5c, 0xff3b3b]
+    // Left half of Overhead Pod: 4 interactive guarded overhead toggle switches (O2 / PSI / RAD / ECM)
+    const labels = ['O2', 'PSI', 'RAD', 'ECM']
     labels.forEach((lbl, idx) => {
-      const lx = -1.14 + idx * 0.76
-      const led = makeJeweledLed(0x1e262e, colors[idx], 0.068)
-      led.group.position.set(lx, 0.34, 0.11)
-      pod.add(led.group)
-      this.overheadLeds.push(led.mat)
-
-      const tag = makePlate(lbl, 0.64, 0.18, '#ffd166', '#141920')
-      tag.position.set(lx, 0.04, 0.105)
-      pod.add(tag)
+      const sw = makeDetailedToggle(lbl, this.metalTex)
+      sw.group.position.set(-1.38 + idx * 0.44, 0.14, 0.08)
+      sw.group.scale.set(0.92, 0.92, 0.92)
+      this.overheadTogglePivots.push(sw.pivot)
+      this.overheadLeds.push(sw.ledMat)
+      this.addHitBox(sw.group, `overhead-toggle:${idx}`, 0.42, 1.02, 0.65, 0, 0, 0.22)
+      pod.add(sw.group)
     })
 
-    // Dual overhead intake louvers & tactical stencils
-    const ventL = makeVentLouver(1.26, 0.44, 5)
-    ventL.position.set(-0.84, -0.5, 0.09)
-    pod.add(ventL)
-    const ventR = makeVentLouver(1.26, 0.44, 5)
-    ventR.position.set(0.84, -0.5, 0.09)
-    pod.add(ventR)
+    // Right half of Overhead Pod: Centerpiece "回して引き抜く" Bayonet Safety Limiter Rod!
+    const limFrame = makeBezelBox(1.42, 1.48, 0.14, 0x261d1f, 0x7c4844, this.metalTex, true)
+    limFrame.position.set(0.94, 0.02, 0.06)
+    pod.add(limFrame)
 
-    const ejectTag = makeStencilDecal('CAUTION // CANOPY JETTISON', 1.96, 0.2, '#ff7b54')
-    ejectTag.position.set(0, -0.9, 0.11)
+    const limBuilt = makeSculptedTwistPullLimiter()
+    limBuilt.group.position.set(0.94, 0.1, 0.14)
+    this.limiterRodGroup = limBuilt.rodGroup
+    this.limiterRingMat = limBuilt.ringMat
+    this.limiterCoreMat = limBuilt.coreMat
+    this.limiterLedMat = limBuilt.ledMat
+    this.addHitBox(limBuilt.group, 'limiter', 1.38, 1.44, 1.25, 0, -0.05, 0.35)
+    pod.add(limBuilt.group)
+
+    const limLbl = makePlate('TWIST -> PULL', 1.18, 0.19, '#ffcf5c', '#1e1312')
+    limLbl.position.set(0.94, -0.58, 0.145)
+    pod.add(limLbl)
+
+    // Lower-left intake louver & tactical stencil
+    const ventL = makeVentLouver(1.62, 0.36, 4)
+    ventL.position.set(-0.74, -0.62, 0.09)
+    pod.add(ventL)
+
+    const ejectTag = makeStencilDecal('SAFETY LIMITER // TWIST 180 THEN PULL', 2.48, 0.19, '#ff7b54')
+    ejectTag.position.set(0, -0.96, 0.11)
     pod.add(ejectTag)
 
-    addScrewRow(pod, -1.56, 0.96, 1.56, 0.96, 0.105, 8, 0.025)
-    addScrewRow(pod, -1.56, -0.96, 1.56, -0.96, 0.105, 8, 0.025)
+    addScrewRow(pod, -1.6, 1.04, 1.6, 1.04, 0.105, 8, 0.025)
+    addScrewRow(pod, -1.6, -1.04, 1.6, -1.04, 0.105, 8, 0.025)
 
     // Ceiling wiring looms & copper coolant pipe flanking the pod
     pod.add(
       makeWireBundle(
         [
-          new THREE.Vector3(-1.82, 0.9, 0.12),
-          new THREE.Vector3(-1.82, 0, 0.15),
-          new THREE.Vector3(-1.82, -0.9, 0.12),
+          new THREE.Vector3(-1.86, 0.94, 0.12),
+          new THREE.Vector3(-1.86, 0, 0.15),
+          new THREE.Vector3(-1.86, -0.94, 0.12),
         ],
         [0xe63946, 0xffd166, 0x38bdf8],
         0.026,
@@ -1054,9 +1073,9 @@ export class CockpitScene {
     pod.add(
       makeHydraulicPipe(
         [
-          new THREE.Vector3(1.82, 0.9, 0.13),
-          new THREE.Vector3(1.82, 0, 0.15),
-          new THREE.Vector3(1.82, -0.9, 0.13),
+          new THREE.Vector3(1.86, 0.94, 0.13),
+          new THREE.Vector3(1.86, 0, 0.15),
+          new THREE.Vector3(1.86, -0.94, 0.13),
         ],
         0.04,
         0x9c7246,
@@ -1100,9 +1119,9 @@ export class CockpitScene {
     addPanelEdges(tunnel, 0x06090e, 0.82)
     this.footwellPivot.add(tunnel)
 
-    const floorTag = makeStencilDecal('RUDDER // HYDR FLOOR', 1.48, 0.22, '#ffd166')
+    const floorTag = makeStencilDecal('RUDDER PEDALS // TAP TO BOOST', 1.62, 0.22, '#ffd166')
     floorTag.rotation.x = -Math.PI / 2
-    floorTag.position.set(0, 0.245, 2.35)
+    floorTag.position.set(0, 0.245, 2.38)
     this.footwellPivot.add(floorTag)
 
     // Thick copper & steel hydraulic pipes + braided wire bundle along the floor tunnel
@@ -1129,43 +1148,16 @@ export class CockpitScene {
       ),
     )
 
-    // Left & Right Articulated Steel Foot Rudder Pedals
-    const buildPedal = (x: number): THREE.Group => {
-      const pGrp = new THREE.Group()
-      pGrp.position.set(x, 0.08, 1.92)
+    // Left & Right Sculpted Perforated Interactive Rudder Pedals!
+    this.pedalL = makeSculptedPedal(this.metalTex, this.hazardTex)
+    this.pedalL.position.set(-1.12, 0.08, 1.92)
+    this.addHitBox(this.pedalL, 'pedal:L', 0.96, 1.02, 0.86, 0, 0.36, 0.05)
+    this.footwellPivot.add(this.pedalL)
 
-      const stalk = new THREE.Mesh(
-        new THREE.BoxGeometry(0.14, 0.62, 0.14),
-        new THREE.MeshStandardMaterial({ color: 0x7b8896, roughness: 0.42, metalness: 0.78 }),
-      )
-      stalk.position.set(0, 0.22, -0.18)
-      stalk.rotation.x = 0.45
-      addPanelEdges(stalk, 0x070a0f, 0.75)
-      pGrp.add(stalk)
-
-      const plate = new THREE.Mesh(
-        new THREE.BoxGeometry(0.68, 0.82, 0.1),
-        this.makeMetalMat(0x4b5866, 0.68, 0.54),
-      )
-      plate.position.set(0, 0.36, 0.05)
-      plate.rotation.x = -0.58
-      addPanelEdges(plate, 0x06090e, 0.85)
-      pGrp.add(plate)
-
-      const hazardStrip = new THREE.Mesh(
-        new THREE.BoxGeometry(0.62, 0.14, 0.12),
-        new THREE.MeshStandardMaterial({ map: this.hazardTex, roughness: 0.6 }),
-      )
-      hazardStrip.position.set(0, 0.62, -0.1)
-      hazardStrip.rotation.x = -0.58
-      pGrp.add(hazardStrip)
-
-      this.footwellPivot.add(pGrp)
-      return pGrp
-    }
-
-    this.pedalL = buildPedal(-1.12)
-    this.pedalR = buildPedal(1.12)
+    this.pedalR = makeSculptedPedal(this.metalTex, this.hazardTex)
+    this.pedalR.position.set(1.12, 0.08, 1.92)
+    this.addHitBox(this.pedalR, 'pedal:R', 0.96, 1.02, 0.86, 0, 0.36, 0.05)
+    this.footwellPivot.add(this.pedalR)
 
     this.scene.add(this.footwellPivot)
   }
@@ -1328,6 +1320,17 @@ export class CockpitScene {
       case 'REVOLVER_CLOSE':
         this.shakeIntensity = Math.max(this.shakeIntensity, 0.06)
         break
+      case 'LIMITER_UNLOCK':
+        this.shakeIntensity = Math.max(this.shakeIntensity, 0.08)
+        this.spawnSteamBurst(new THREE.Vector3(0.9, 3.6, 1.8), 6, 0.4, 0.9)
+        break
+      case 'LIMITER_EXTRACT':
+        this.shakeIntensity = Math.max(this.shakeIntensity, 0.16)
+        this.spawnSteamBurst(new THREE.Vector3(0.9, 3.6, 1.8), 16, 0.7, 1.2)
+        break
+      case 'PEDAL_PRESS':
+        this.shakeIntensity = Math.max(this.shakeIntensity, 0.08)
+        break
     }
     this.rightDoor.handleEvent(event)
   }
@@ -1449,9 +1452,33 @@ export class CockpitScene {
     this.footwellPivot.visible = state.hatch.progress > 0.24
     this.footwellPivot.rotation.x = THREE.MathUtils.lerp(1.25, -0.06, deployP)
 
-    // Articulated rudder pedals respond subtly to dual throttles
-    this.pedalL.rotation.x = state.throttleL * 0.28
-    this.pedalR.rotation.x = state.throttleR * 0.28
+    // Overhead 4-gang interactive toggles
+    for (let i = 0; i < this.overheadTogglePivots.length; i++) {
+      const on = state.overheadToggles[i]
+      const targetRot = on ? -0.58 : 0.58
+      this.overheadTogglePivots[i].rotation.x +=
+        (targetRot - this.overheadTogglePivots[i].rotation.x) * Math.min(1, dt * 16)
+      this.overheadLeds[i].emissive.setHex(on ? 0x39f27a : 0x38e8ff)
+      this.overheadLeds[i].emissiveIntensity = state.powerState === 'DARK' ? 0.06 : on ? 1.85 : 0.14
+    }
+
+    // Centerpiece "回して引き抜く" Bayonet Safety Limiter Rod animation
+    const lim = state.limiter
+    const targetTwistZ = -lim.twist * Math.PI
+    const targetPullZ = 0.08 + lim.pull * 0.58
+    this.limiterRodGroup.rotation.z += (targetTwistZ - this.limiterRodGroup.rotation.z) * Math.min(1, dt * 14)
+    this.limiterRodGroup.position.z += (targetPullZ - this.limiterRodGroup.position.z) * Math.min(1, dt * 12)
+    const limHex = lim.extracted ? 0x22e5ff : lim.unlocked ? 0xffcf5c : 0xff3b3b
+    this.limiterRingMat.emissive.setHex(limHex)
+    this.limiterRingMat.emissiveIntensity = lim.extracted ? 2.2 : lim.unlocked ? 1.6 + Math.sin(t * 10) * 0.5 : 1.1
+    this.limiterLedMat.emissive.setHex(limHex)
+    this.limiterLedMat.emissiveIntensity = lim.extracted ? 2.4 : 1.4
+    this.limiterCoreMat.emissive.setHex(lim.extracted ? 0x22e5ff : 0xff8c2b)
+    this.limiterCoreMat.emissiveIntensity = lim.extracted ? 2.2 + Math.sin(t * 12) * 0.4 : 1.2
+
+    // Articulated rudder pedals respond to both throttle & direct foot stomp!
+    this.pedalL.rotation.x = state.throttleL * 0.22 + state.pedals.left * 0.48
+    this.pedalR.rotation.x = state.throttleR * 0.22 + state.pedals.right * 0.48
 
     // Continuous thick pressurized steam pouring from center seam, top & bottom while gears & doors deploy
     if (state.hatch.progress > 0.02 && state.hatch.progress < 0.94) {
@@ -1472,17 +1499,6 @@ export class CockpitScene {
     const isFault = state.powerState === 'FAULT'
     const core = state.coreSlot.insertedCoreId ? CORES[state.coreSlot.insertedCoreId] : null
     const coreColor = core ? core.primaryColor : 0x22e5ff
-
-    // Overhead annunciator LEDs react to power & overdrive state
-    this.overheadLeds.forEach((m, i) => {
-      m.emissiveIntensity = isDark
-        ? 0.06
-        : isOvr
-          ? 1.5 + Math.sin(t * 14 + i) * 0.7
-          : i === 3
-            ? 0.45
-            : 1.5
-    })
 
     this.ambientLight.intensity = isDark ? 0.58 : isOvr ? 0.88 : 0.82
     this.consoleLight.color.setHex(isOvr ? 0xff4242 : isFault ? 0xff7030 : coreColor)

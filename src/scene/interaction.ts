@@ -153,12 +153,20 @@ export class CockpitInteraction {
     else if (controlId === 'throttle:R') initialVal = s.throttleR
     else if (controlId === 'pressure') initialVal = s.pressure.value
     else if (controlId === 'sword') initialVal = s.sword.depth
+    else if (controlId === 'limiter') initialVal = s.limiter.pull
 
     const swipedToggles = new Set<number>()
     if (controlId.startsWith('toggle:')) {
       const idx = Number(controlId.split(':')[1])
       this.engine.flipToggle(idx)
       swipedToggles.add(idx)
+    } else if (controlId.startsWith('overhead-toggle:')) {
+      const idx = Number(controlId.split(':')[1])
+      this.engine.flipOverheadToggle(idx)
+    } else if (controlId === 'pedal:L') {
+      this.engine.pressPedal('L')
+    } else if (controlId === 'pedal:R') {
+      this.engine.pressPedal('R')
     } else if (controlId === 'smash-glass') {
       if (s.smashGlass.shattered) {
         this.engine.pressOverride()
@@ -226,6 +234,13 @@ export class CockpitInteraction {
           this.engine.flipToggle(idx)
         }
       }
+    } else if (p.controlId === 'limiter') {
+      if (!s.limiter.unlocked) {
+        this.engine.twistLimiter((dx - dy * 0.35) * 0.0085)
+      } else {
+        const pullDelta = (e.clientY - p.startY) / 95
+        this.engine.pullLimiter(p.initialVal + pullDelta)
+      }
     } else if (p.controlId === 'throttle:L') {
       const delta = -(e.clientY - p.startY) / 90
       this.engine.setThrottle(p.initialVal + delta, s.throttleR)
@@ -292,6 +307,11 @@ export class CockpitInteraction {
         }
         this.onDeckChange?.()
       }
+      return
+    }
+
+    if (p.controlId === 'limiter' && isTap) {
+      this.engine.interactLimiter()
       return
     }
 

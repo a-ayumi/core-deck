@@ -143,6 +143,17 @@ export interface CockpitState {
     fuseBlown: boolean
     fusePulled: boolean
   }
+  limiter: {
+    twist: number
+    unlocked: boolean
+    pull: number
+    extracted: boolean
+  }
+  overheadToggles: [boolean, boolean, boolean, boolean]
+  pedals: {
+    left: number
+    right: number
+  }
   heat: number
   powerOutput: number
   syncRate: number
@@ -156,6 +167,12 @@ export interface CockpitState {
 
 export type CockpitEvent =
   | { type: 'TOGGLE'; index: number; value: boolean }
+  | { type: 'OVERHEAD_TOGGLE'; index: number; value: boolean }
+  | { type: 'LIMITER_TWIST'; twist: number }
+  | { type: 'LIMITER_UNLOCK' }
+  | { type: 'LIMITER_EXTRACT' }
+  | { type: 'LIMITER_REINSERT' }
+  | { type: 'PEDAL_PRESS'; side: 'L' | 'R' }
   | { type: 'CORE_INSERT'; coreId: CoreId }
   | { type: 'CORE_REMOVE'; coreId: CoreId }
   | { type: 'CORE_LOCK'; locked: boolean; coreId: CoreId | null }

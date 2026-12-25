@@ -175,6 +175,17 @@ export class CockpitEngine {
         fuseBlown: false,
         fusePulled: false,
       },
+      limiter: {
+        twist: 0,
+        unlocked: false,
+        pull: 0,
+        extracted: false,
+      },
+      overheadToggles: [true, true, false, false],
+      pedals: {
+        left: 0,
+        right: 0,
+      },
       heat: 0,
       powerOutput: 0,
       syncRate: 0,
@@ -1250,9 +1261,10 @@ export class CockpitEngine {
       }
 
       const swordBonus = sw.locked ? 22 : 0
+      const limiterBonus = s.limiter.extracted ? 18 : 0
       const targetOutput = isOvr
         ? 150
-        : clamp((52 + avgThrottle * 58 * shiftMult) * coreOutMod + swordBonus, 0, 145)
+        : clamp((52 + avgThrottle * 58 * shiftMult) * coreOutMod + swordBonus + limiterBonus, 0, 150)
       s.powerOutput += (targetOutput - s.powerOutput) * Math.min(1, dt * 5)
     } else if (s.powerState === 'READY' || s.powerState === 'STANDBY') {
       const targetRpm = s.powerState === 'READY' ? 18 : 8
@@ -1266,7 +1278,76 @@ export class CockpitEngine {
       s.heat = clamp(s.heat - PASSIVE_COOL_RATE * dt, 0, OVERHEAT_THRESHOLD)
     }
 
+    // Smooth hydraulic spring-back on interactive footwell rudder pedals
+    s.pedals.left = Math.max(0, s.pedals.left - dt * 2.6)
+    s.pedals.right = Math.max(0, s.pedals.right - dt * 2.6)
+
     this.recomputeStatus()
+  }
+
+  flipOverheadToggle(index: number): void {
+    if (index < 0 || index > 3) return
+    this.state.overheadToggles[index] = !this.state.overheadToggles[index]
+    this.emit({ type: 'OVERHEAD_TOGGLE', index, value: this.state.overheadToggles[index] })
+  }
+
+  twistLimiter(delta: number): void {
+    const lim = this.state.limiter
+    if (lim.pull > 0.15) return
+    const prevStep = Math.floor(lim.twist * 4)
+    const wasUnlocked = lim.unlocked
+    lim.twist = clamp(lim.twist + delta, 0, 1)
+    lim.unlocked = lim.twist >= 0.92
+    const nextStep = Math.floor(lim.twist * 4)
+    if (!wasUnlocked && lim.unlocked) {
+      lim.twist = 1
+      this.emit({ type: 'LIMITER_UNLOCK' })
+    } else if (nextStep !== prevStep) {
+      this.emit({ type: 'LIMITER_TWIST', twist: lim.twist })
+    }
+  }
+
+  pullLimiter(value: number): void {
+    const lim = this.state.limiter
+    if (!lim.unlocked) return
+    const wasExtracted = lim.extracted
+    lim.pull = clamp(value, 0, 1)
+    if (!wasExtracted && lim.pull >= 0.9) {
+      lim.pull = 1
+      lim.extracted = true
+      this.emit({ type: 'LIMITER_EXTRACT' })
+    } else if (wasExtracted && lim.pull <= 0.12) {
+      lim.pull = 0
+      lim.extracted = false
+      lim.twist = 0
+      lim.unlocked = false
+      this.emit({ type: 'LIMITER_REINSERT' })
+    }
+  }
+
+  interactLimiter(): void {
+    const lim = this.state.limiter
+    if (!lim.unlocked) {
+      lim.twist = 1
+      lim.unlocked = true
+      this.emit({ type: 'LIMITER_UNLOCK' })
+    } else if (!lim.extracted) {
+      lim.pull = 1
+      lim.extracted = true
+      this.emit({ type: 'LIMITER_EXTRACT' })
+    } else {
+      lim.pull = 0
+      lim.extracted = false
+      lim.twist = 0
+      lim.unlocked = false
+      this.emit({ type: 'LIMITER_REINSERT' })
+    }
+  }
+
+  pressPedal(side: 'L' | 'R'): void {
+    if (side === 'L') this.state.pedals.left = 1
+    else this.state.pedals.right = 1
+    this.emit({ type: 'PEDAL_PRESS', side })
   }
 
   private isAllTogglesOn(): boolean {
