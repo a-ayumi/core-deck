@@ -53,6 +53,20 @@ export function makeJeweledLed(
   return { group, mat }
 }
 
+export function addPanelEdges(
+  mesh: THREE.Mesh,
+  color = 0x090d12,
+  opacity = 0.72,
+): THREE.LineSegments {
+  const edges = new THREE.EdgesGeometry(mesh.geometry, 24)
+  const line = new THREE.LineSegments(
+    edges,
+    new THREE.LineBasicMaterial({ color, transparent: true, opacity }),
+  )
+  mesh.add(line)
+  return line
+}
+
 export function makeBezelBox(
   w: number,
   h: number,
@@ -68,33 +82,38 @@ export function makeBezelBox(
     new THREE.MeshStandardMaterial({
       color: bodyColor,
       map: metalTex,
-      roughness: 0.48,
-      metalness: 0.62,
+      roughness: 0.74,
+      metalness: 0.44,
     }),
   )
+  addPanelEdges(body, 0x070a0e, 0.78)
   group.add(body)
 
   const trimMat = new THREE.MeshStandardMaterial({
     color: trimColor,
-    roughness: 0.34,
-    metalness: 0.82,
+    roughness: 0.56,
+    metalness: 0.62,
   })
-  const thickness = 0.045
-  const top = new THREE.Mesh(new THREE.BoxGeometry(w + 0.02, thickness, d + 0.04), trimMat)
+  const thickness = 0.048
+  const top = new THREE.Mesh(new THREE.BoxGeometry(w + 0.025, thickness, d + 0.045), trimMat)
   top.position.y = h * 0.5 - thickness * 0.5
+  addPanelEdges(top, 0x0a0f14, 0.65)
   group.add(top)
-  const bot = new THREE.Mesh(new THREE.BoxGeometry(w + 0.02, thickness, d + 0.04), trimMat)
+  const bot = new THREE.Mesh(new THREE.BoxGeometry(w + 0.025, thickness, d + 0.045), trimMat)
   bot.position.y = -h * 0.5 + thickness * 0.5
+  addPanelEdges(bot, 0x0a0f14, 0.65)
   group.add(bot)
-  const left = new THREE.Mesh(new THREE.BoxGeometry(thickness, h, d + 0.04), trimMat)
+  const left = new THREE.Mesh(new THREE.BoxGeometry(thickness, h, d + 0.045), trimMat)
   left.position.x = -w * 0.5 + thickness * 0.5
+  addPanelEdges(left, 0x0a0f14, 0.65)
   group.add(left)
-  const right = new THREE.Mesh(new THREE.BoxGeometry(thickness, h, d + 0.04), trimMat)
+  const right = new THREE.Mesh(new THREE.BoxGeometry(thickness, h, d + 0.045), trimMat)
   right.position.x = w * 0.5 - thickness * 0.5
+  addPanelEdges(right, 0x0a0f14, 0.65)
   group.add(right)
 
   if (addBolts) {
-    addCornerBolts(group, w, h, d * 0.5 + 0.02, Math.min(0.036, Math.min(w, h) * 0.045))
+    addCornerBolts(group, w, h, d * 0.5 + 0.024, Math.min(0.036, Math.min(w, h) * 0.045))
   }
   return group
 }

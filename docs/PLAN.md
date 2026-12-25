@@ -57,3 +57,14 @@
   - 3段階認証（`authPasscodeOk: true`, `authRetinaOk: true`, `authAllUnlocked: true`）→ 歯車＆蒸気展開（`hatchMidProgress: 0.68` → `hatchOpened: true`）→ 首振り左/中央/右の全操作すべて合格
   - 撮影10枚のうち主要ショット（`00`, `00b`, `02`, `03`, `05`, `07`, `08`）を目視確認し、キーパッド数字解像度・閉鎖時バイザー非表示・歯車噛み合い位相・ステンシル重なりを修正後再確認済み
 
+## 9. Phase 1.8 5面立体コックピット（前上左右下）・重厚2段階展開・軍用SF墨入れ質感（2026-12-25 計測）
+- **重厚2段階展開＆ワイド開放**：`HATCH_SPEED = 0.40`（約2.5秒）へ減速し、`0..22%` で歯車ロック解除＆蒸気噴出 → `22..100%` で左右装甲ドアが `±144°` まで大きく開きつつ、天井オーバーヘッド＆足元フットウェルが連動展開（2.5秒の歯車ラチェット・低音サーボ・加圧蒸気・ロック衝撃音へ拡張）
+- **前・上・左・右・下の5面立体キャビン＆5方向首振り**：
+  - **上（Overhead Canopy）**：パイロットへ向け傾斜展開する天井パネル（`O2 FLOW / CABIN PSI / RADAR / EJECT` LED・吸気ルーバー・ロールケージ・天井配線＆銅配管）
+  - **下（Footwell Deck）**：鉄格子グレーチング床＋スロットル連動ラダーペダル2基＋床面油圧配管＆配線トンネル
+  - **5方向首振り**：中央座席固定のまま `U / L / C / R / D` ボタンおよび上下左右スワイプで5面を見回し可能
+- **ガンダム／攻殻機動隊風ハードSF質感**：`EdgesGeometry` による墨入れ構造エッジ線、つや消しウェザリング塗装・パネルライン・塗装剥げ・オイル染み・凹凸バンプマップ、極薄SF光学ビネット＆走査線オーバーレイを導入
+- **ビルド**：`npm run typecheck && npm run build` 成功（`dist/index.html` 2.99 kB / `dist/assets/index-ClTWaFl1.css` 4.52 kB / `dist/assets/index-bgqiVyQg.js` 708.57 kB, gzip 182.58 kB）
+- **自動検証（`tools/test/verify.py`）**：終了コード `0`・エラー `0`・WebGL/Three 警告 `0`。スマホ（`02b_phone_up_overhead`, `02c_phone_down_footwell`, `03_phone_active_visor`）＆PC（`07_desktop_clamshell_open`）を目視確認済み
+
+

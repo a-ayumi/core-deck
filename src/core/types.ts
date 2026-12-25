@@ -17,7 +17,7 @@ export type GearPosition = 'R' | 'N' | '1' | '2' | '3' | '4' | '5'
 
 export type ChamberState = 'empty' | 'loaded' | 'spent'
 
-export type DeckView = 'left' | 'center' | 'right'
+export type DeckView = 'left' | 'center' | 'right' | 'up' | 'down'
 
 export type QualityMode = 'high' | 'low'
 

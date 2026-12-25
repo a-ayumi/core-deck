@@ -10,6 +10,7 @@ import {
   makeWireBundle,
 } from './greebles.ts'
 import {
+  addPanelEdges,
   makeBezelBox,
   makeDetailedIgnition,
   makeDetailedToggle,
@@ -26,6 +27,12 @@ import {
 
 function easeInOutCubic(t: number): number {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2
+}
+
+// 2-stage heavy mechanical deploy: 0..0.22 gears unlock & hiss, 0.22..1.0 heavy blast door swings wide
+function heavyDoorEase(progress: number): number {
+  if (progress <= 0.22) return 0
+  return easeInOutCubic(Math.min(1, (progress - 0.22) / 0.78))
 }
 
 const KEYPAD_ROWS: string[][] = [
@@ -122,40 +129,42 @@ export class LeftDoor {
   private buildDoorSlab(): void {
     const armorTex = makeDoorArmorTexture('L')
     const slabMat = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
+      color: 0xd8e0e8,
       map: armorTex,
-      roughness: 0.48,
-      metalness: 0.62,
+      roughness: 0.76,
+      metalness: 0.36,
     })
     const edgeMat = new THREE.MeshStandardMaterial({
-      color: 0x3b4654,
+      color: 0x353f4b,
       map: this.metalTex,
-      roughness: 0.42,
-      metalness: 0.72,
+      roughness: 0.68,
+      metalness: 0.52,
     })
     const slab = new THREE.Mesh(
-      new THREE.BoxGeometry(2.18, 7.8, 0.16),
+      new THREE.BoxGeometry(2.18, 7.8, 0.2),
       [edgeMat, edgeMat, edgeMat, edgeMat, slabMat, edgeMat],
     )
     slab.position.set(1.09, 0, 0)
+    addPanelEdges(slab, 0x06090e, 0.85)
     this.pivot.add(slab)
 
     // Heavy armored hinge knuckles along left pivot edge
-    const knuckleMat = new THREE.MeshStandardMaterial({ color: 0x677586, roughness: 0.28, metalness: 0.88 })
+    const knuckleMat = new THREE.MeshStandardMaterial({ color: 0x5c6876, roughness: 0.44, metalness: 0.76 })
     for (const hy of [-2.8, 0, 2.8]) {
-      const knuckle = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.62, 14), knuckleMat)
+      const knuckle = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.64, 14), knuckleMat)
       knuckle.position.set(0, hy, 0.06)
       this.pivot.add(knuckle)
     }
 
     // Interlocking jagged blast-door teeth along the center seam (mesh with RightDoor offset teeth)
-    const toothMat = new THREE.MeshStandardMaterial({ color: 0x4b5868, roughness: 0.34, metalness: 0.84 })
-    const hazardMat = new THREE.MeshStandardMaterial({ map: this.hazardTex, roughness: 0.48 })
+    const toothMat = new THREE.MeshStandardMaterial({ color: 0x434f5d, roughness: 0.54, metalness: 0.68 })
+    const hazardMat = new THREE.MeshStandardMaterial({ map: this.hazardTex, roughness: 0.62 })
     for (const ty of [2.1, 0.0, -2.1]) {
-      const tooth = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.74, 0.22), toothMat)
+      const tooth = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.74, 0.24), toothMat)
       tooth.position.set(2.22, ty, 0.06)
+      addPanelEdges(tooth, 0x070a0f, 0.8)
       this.pivot.add(tooth)
-      const cap = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.66, 0.24), hazardMat)
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.66, 0.26), hazardMat)
       cap.position.set(2.36, ty, 0.07)
       this.pivot.add(cap)
     }
@@ -668,9 +677,9 @@ export class LeftDoor {
   }
 
   update(dt: number, state: Readonly<CockpitState>): void {
-    const p = easeInOutCubic(state.hatch.progress)
-    // Open outward toward +Z and wrap inward around seated pilot at -130° (-2.26 rad)
-    this.pivot.rotation.y = THREE.MathUtils.lerp(0, -2.26, p)
+    const p = heavyDoorEase(state.hatch.progress)
+    // Open wide (-144° / -2.52 rad) with slow heavy 2-stage gear-first deploy
+    this.pivot.rotation.y = THREE.MathUtils.lerp(0, -2.52, p)
 
     // Interlocking exterior gears spin during unlock & deployment
     this.gearTop.rotation.z = state.hatch.gearAngle

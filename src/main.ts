@@ -19,9 +19,11 @@ const eventToast = document.getElementById('event-toast')!
 
 const btnHatch = document.getElementById('btn-hatch') as HTMLButtonElement
 const wingSwitch = document.getElementById('wing-switch')!
+const btnWingU = document.getElementById('btn-wing-u') as HTMLButtonElement
 const btnWingL = document.getElementById('btn-wing-l') as HTMLButtonElement
 const btnWingC = document.getElementById('btn-wing-c') as HTMLButtonElement
 const btnWingR = document.getElementById('btn-wing-r') as HTMLButtonElement
+const btnWingD = document.getElementById('btn-wing-d') as HTMLButtonElement
 const edgeLeft = document.getElementById('edge-left') as HTMLButtonElement
 const edgeRight = document.getElementById('edge-right') as HTMLButtonElement
 
@@ -140,20 +142,26 @@ function syncDeckButtons(state: Readonly<CockpitState>): void {
   btnHatch.textContent = open ? 'CLOSE' : 'OPEN'
   btnHatch.classList.toggle('hatch-open', open)
 
-  const showWings = open && !scene.isWide()
-  wingSwitch.classList.toggle('hidden', !showWings)
+  const wide = scene.isWide()
+  wingSwitch.classList.toggle('hidden', !open)
+  btnWingL.classList.toggle('hidden', wide)
+  btnWingR.classList.toggle('hidden', wide)
+
   const deck = scene.getDeck()
+  btnWingU.classList.toggle('active', deck === 'up')
   btnWingL.classList.toggle('active', deck === 'left')
   btnWingC.classList.toggle('active', deck === 'center')
   btnWingR.classList.toggle('active', deck === 'right')
+  btnWingD.classList.toggle('active', deck === 'down')
 
-  if (!showWings) {
+  const showEdges = open && !wide
+  if (!showEdges) {
     edgeLeft.classList.add('hidden')
     edgeRight.classList.add('hidden')
     return
   }
 
-  if (deck === 'center') {
+  if (deck === 'center' || deck === 'up' || deck === 'down') {
     edgeLeft.textContent = '◂ L'
     edgeLeft.classList.remove('hidden')
     edgeRight.textContent = 'R ▸'
@@ -184,9 +192,11 @@ btnHatch.addEventListener('click', () => {
   syncDeckButtons(engine.getState())
 })
 
+btnWingU.addEventListener('click', () => goDeck('up'))
 btnWingL.addEventListener('click', () => goDeck('left'))
 btnWingC.addEventListener('click', () => goDeck('center'))
 btnWingR.addEventListener('click', () => goDeck('right'))
+btnWingD.addEventListener('click', () => goDeck('down'))
 
 edgeLeft.addEventListener('click', () => {
   const d = scene.getDeck()
@@ -251,12 +261,18 @@ function syncHud(state: Readonly<CockpitState>): void {
   syncDeckButtons(state)
 
   let hintText = state.guideHint
-  if (state.hatch.open && !scene.isWide()) {
+  if (state.hatch.open) {
     const deck = scene.getDeck()
-    if (deck === 'left') {
-      hintText = '左ドア: トグル・IGN・調律・PSI・充電・Hゲート5MT'
-    } else if (deck === 'right') {
-      hintText = '右ドア: 剣を差してロック ・ リボルバー開→装填→閉→FIRE'
+    if (deck === 'up') {
+      hintText = '天井オーバーヘッド: 生命維持・ECM計器・光学バイザー'
+    } else if (deck === 'down') {
+      hintText = '足元フットウェル: ラダーペダル・複式スロットル・整備ベイ'
+    } else if (!scene.isWide()) {
+      if (deck === 'left') {
+        hintText = '左ドア: トグル・IGN・調律・PSI・充電・Hゲート5MT'
+      } else if (deck === 'right') {
+        hintText = '右ドア: 剣を差してロック ・ リボルバー開→装填→閉→FIRE'
+      }
     }
   }
   if (guideStrip.textContent !== hintText) {

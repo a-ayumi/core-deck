@@ -414,26 +414,28 @@ export class SoundEngine {
         break
       }
       case 'HATCH_OPEN': {
-        // Heavy meshing gear ratchets + pressurized steam roar + twin hydraulic servos + deep lock stop
-        for (let i = 0; i < 6; i++) {
-          const d = i * 0.11
-          this.noise(0.04, 'bandpass', 950 + i * 90, 320, 4.5, 0.28, d)
-          this.tone(140 + i * 14, 72, 0.07, 'sawtooth', 0.12, d)
+        // Stage 1 (0..0.78s): 7 slow, heavy meshing steel gear ratchets unlocking
+        for (let i = 0; i < 7; i++) {
+          const d = i * 0.115
+          this.noise(0.055, 'bandpass', 780 + i * 70, 240, 4.2, 0.3, d)
+          this.tone(118 + i * 10, 56, 0.09, 'sawtooth', 0.14, d)
         }
-        this.noise(1.1, 'bandpass', 2400, 480, 1.4, 0.34, 0.08)
-        this.tone(95, 220, 0.9, 'sawtooth', 0.11, 0.12)
-        this.tone(142, 310, 0.9, 'triangle', 0.08, 0.16)
-        this.tone(86, 38, 0.28, 'sawtooth', 0.24, 0.95)
-        this.noise(0.16, 'lowpass', 620, 140, 2.0, 0.38, 0.95)
-        this.vibrate([35, 22, 45, 22, 60, 22, 110])
+        // Stage 2 (0.25..2.35s): massive pressurized steam vent + low hydraulic actuator groan
+        this.noise(1.9, 'bandpass', 2200, 380, 1.3, 0.36, 0.22)
+        this.tone(68, 152, 1.95, 'sawtooth', 0.12, 0.32)
+        this.tone(104, 218, 1.85, 'triangle', 0.08, 0.38)
+        // Final lock-in thud at full open (~2.35s)
+        this.tone(76, 28, 0.38, 'sawtooth', 0.28, 2.32)
+        this.noise(0.22, 'lowpass', 540, 110, 1.8, 0.44, 2.32)
+        this.vibrate([45, 35, 55, 35, 75, 45, 130])
         break
       }
       case 'HATCH_CLOSE': {
-        this.tone(240, 95, 0.65, 'sawtooth', 0.09)
-        this.noise(0.45, 'bandpass', 1400, 520, 2.5, 0.22, 0.04)
-        this.tone(125, 42, 0.26, 'sawtooth', 0.26, 0.65)
-        this.noise(0.16, 'lowpass', 720, 140, 2.2, 0.42, 0.65)
-        this.vibrate([40, 25, 95])
+        this.tone(190, 68, 1.75, 'sawtooth', 0.11)
+        this.noise(1.3, 'bandpass', 1500, 380, 2.0, 0.24, 0.08)
+        this.tone(108, 32, 0.34, 'sawtooth', 0.28, 1.85)
+        this.noise(0.2, 'lowpass', 640, 120, 2.0, 0.44, 1.85)
+        this.vibrate([50, 35, 120])
         break
       }
       case 'AUTH_KEY': {

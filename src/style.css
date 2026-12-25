@@ -55,6 +55,22 @@ body {
   touch-action: none;
 }
 
+.sf-visor-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at center, transparent 58%, rgba(4, 8, 13, 0.56) 100%),
+    repeating-linear-gradient(
+      0deg,
+      rgba(160, 225, 255, 0.025) 0px,
+      rgba(160, 225, 255, 0.025) 1px,
+      transparent 1px,
+      transparent 3px
+    );
+}
+
 #top-bar {
   position: absolute;
   top: 0;
@@ -290,8 +306,13 @@ body {
 }
 
 @media (min-aspect-ratio: 105/100) {
-  .wing-switch,
   .edge-tab {
     display: none !important;
+  }
+}
+
+@media (max-width: 440px) {
+  .event-toast {
+    top: 68px;
   }
 }

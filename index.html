@@ -12,7 +12,8 @@
   </head>
   <body>
     <div id="app">
-      <div id="cockpit-canvas" aria-label="3D観音開きコックピット"></div>
+      <div id="cockpit-canvas" aria-label="3D立体コックピット"></div>
+      <div class="sf-visor-overlay" aria-hidden="true"></div>
 
       <header id="top-bar">
         <div class="brand-group">
@@ -20,11 +21,13 @@
           <span id="status-pill" class="status-pill state-dark">DARK</span>
         </div>
         <div class="ctrl-group">
-          <button id="btn-hatch" type="button" class="hud-btn hatch-btn" title="観音開きハッチ開閉">OPEN</button>
+          <button id="btn-hatch" type="button" class="hud-btn hatch-btn" title="装甲ハッチ開閉">OPEN</button>
           <div id="wing-switch" class="wing-switch hidden">
+            <button id="btn-wing-u" type="button" class="hud-btn wing-btn" title="天井オーバーヘッド">U</button>
             <button id="btn-wing-l" type="button" class="hud-btn wing-btn" title="左ドア">L</button>
-            <button id="btn-wing-c" type="button" class="hud-btn wing-btn active" title="中央">C</button>
+            <button id="btn-wing-c" type="button" class="hud-btn wing-btn active" title="正面">C</button>
             <button id="btn-wing-r" type="button" class="hud-btn wing-btn" title="右ドア">R</button>
+            <button id="btn-wing-d" type="button" class="hud-btn wing-btn" title="足元フットウェル">D</button>
           </div>
           <button id="btn-guide" type="button" class="hud-btn active" title="ガイド表示">GUIDE</button>
           <button id="btn-repair" type="button" class="hud-btn" title="ガラス＆整備リセット">FIX</button>

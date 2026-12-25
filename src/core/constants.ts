@@ -72,7 +72,7 @@ export const GEAR_POSITIONS: Record<
 export const REVOLVER_CHAMBERS = 6
 export const SWORD_SURGE_DURATION = 1.6
 export const SWORD_CLAMP_SPEED = 8.0
-export const HATCH_SPEED = 0.85
+export const HATCH_SPEED = 0.40
 export const AUTH_PASSCODE = '0428'
 export const RETINA_SCAN_SPEED = 1.45
 

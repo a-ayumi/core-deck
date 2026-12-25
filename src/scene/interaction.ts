@@ -273,12 +273,22 @@ export class CockpitInteraction {
 
     if (p.controlId === 'camera-pan') {
       const dx = e.clientX - p.startX
-      if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(e.clientY - p.startY) * 1.1) {
-        const cur = this.scene.getDeck()
+      const dy = e.clientY - p.startY
+      const cur = this.scene.getDeck()
+      if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.1) {
         if (dx > 0) {
           this.scene.setDeck(cur === 'right' ? 'center' : 'left')
         } else {
           this.scene.setDeck(cur === 'left' ? 'center' : 'right')
+        }
+        this.onDeckChange?.()
+      } else if (Math.abs(dy) > 48 && Math.abs(dy) > Math.abs(dx) * 1.1) {
+        if (dy > 0) {
+          // Swipe down -> tilt head UP toward Overhead Canopy (or back to center from down)
+          this.scene.setDeck(cur === 'down' ? 'center' : 'up')
+        } else {
+          // Swipe up -> tilt head DOWN toward Footwell Pedals (or back to center from up)
+          this.scene.setDeck(cur === 'up' ? 'center' : 'down')
         }
         this.onDeckChange?.()
       }

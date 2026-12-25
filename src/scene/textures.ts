@@ -7,48 +7,106 @@ export function makeBrushedMetalTexture(): THREE.CanvasTexture {
   c.width = 512
   c.height = 512
   const ctx = c.getContext('2d')!
-  ctx.fillStyle = '#4b5563'
+
+  // Base military matte gunmetal / olive-slate coat
+  ctx.fillStyle = '#535c66'
   ctx.fillRect(0, 0, 512, 512)
 
-  // Fine horizontal brushed grain
-  for (let i = 0; i < 1800; i++) {
-    const y = Math.random() * 512
+  // Matte military paint micro-speckle & subtle mottling (kills plastic smoothness!)
+  for (let i = 0; i < 4200; i++) {
     const x = Math.random() * 512
-    const w = 24 + Math.random() * 140
-    const alpha = 0.03 + Math.random() * 0.055
-    ctx.fillStyle = Math.random() > 0.5 ? `rgba(235,245,255,${alpha})` : `rgba(12,16,22,${alpha})`
-    ctx.fillRect(x, y, w, 1)
+    const y = Math.random() * 512
+    const sz = 1 + Math.random() * 2.5
+    const a = 0.035 + Math.random() * 0.065
+    ctx.fillStyle = Math.random() > 0.52 ? `rgba(215,228,240,${a})` : `rgba(10,14,18,${a})`
+    ctx.fillRect(x, y, sz, sz)
   }
 
-  // Subtle panel seams
-  ctx.strokeStyle = 'rgba(0,0,0,0.42)'
-  ctx.lineWidth = 3
+  // Directional wear streaks & subtle vertical oil grime
+  for (let i = 0; i < 900; i++) {
+    const y = Math.random() * 512
+    const x = Math.random() * 512
+    const w = 18 + Math.random() * 95
+    const alpha = 0.025 + Math.random() * 0.045
+    ctx.fillStyle = Math.random() > 0.5 ? `rgba(225,236,248,${alpha})` : `rgba(8,11,15,${alpha})`
+    ctx.fillRect(x, y, w, 1)
+  }
+  for (let i = 0; i < 42; i++) {
+    const gx = Math.random() * 512
+    const gy = Math.random() * 340
+    const gh = 40 + Math.random() * 140
+    const grad = ctx.createLinearGradient(gx, gy, gx, gy + gh)
+    grad.addColorStop(0, 'rgba(8,10,12,0.22)')
+    grad.addColorStop(1, 'rgba(8,10,12,0)')
+    ctx.fillStyle = grad
+    ctx.fillRect(gx, gy, 4 + Math.random() * 10, gh)
+  }
+
+  // Gundam / GitS style inked panel-line seams (墨入れ) with chamfered maintenance hatch
+  ctx.strokeStyle = 'rgba(6,9,13,0.78)'
+  ctx.lineWidth = 3.5
   ctx.strokeRect(8, 8, 496, 496)
   ctx.beginPath()
   ctx.moveTo(0, 256)
+  ctx.lineTo(148, 256)
+  ctx.lineTo(176, 228)
+  ctx.lineTo(336, 228)
+  ctx.lineTo(364, 256)
   ctx.lineTo(512, 256)
+  ctx.moveTo(160, 8)
+  ctx.lineTo(160, 240)
+  ctx.moveTo(352, 240)
+  ctx.lineTo(352, 504)
   ctx.stroke()
 
-  ctx.strokeStyle = 'rgba(255,255,255,0.12)'
+  // Metallic edge-chipping highlights along panel seams
+  ctx.strokeStyle = 'rgba(218,232,246,0.24)'
   ctx.lineWidth = 1.5
   ctx.beginPath()
   ctx.moveTo(0, 259)
+  ctx.lineTo(148, 259)
+  ctx.lineTo(176, 231)
+  ctx.lineTo(336, 231)
+  ctx.lineTo(364, 259)
   ctx.lineTo(512, 259)
   ctx.stroke()
 
-  // Corner rivets
+  // Edge paint chips along outer armor border
+  for (let i = 0; i < 55; i++) {
+    const side = i % 4
+    const pos = 16 + Math.random() * 480
+    ctx.fillStyle = 'rgba(205,220,234,0.34)'
+    if (side === 0) ctx.fillRect(pos, 8, 4 + Math.random() * 12, 2.5)
+    else if (side === 1) ctx.fillRect(pos, 501, 4 + Math.random() * 12, 2.5)
+    else if (side === 2) ctx.fillRect(8, pos, 2.5, 4 + Math.random() * 12)
+    else ctx.fillRect(501, pos, 2.5, 4 + Math.random() * 12)
+  }
+
+  // Micro industrial caution stencil ticks
+  ctx.fillStyle = 'rgba(240,190,65,0.42)'
+  ctx.fillRect(24, 268, 22, 4)
+  ctx.fillRect(50, 268, 8, 4)
+  ctx.fillRect(442, 22, 28, 4)
+
+  // Recessed rivets + oil smudge halo
   const rivets = [
-    [22, 22], [490, 22], [22, 240], [490, 240],
-    [22, 272], [490, 272], [22, 490], [490, 490],
+    [22, 22], [144, 22], [176, 22], [490, 22],
+    [22, 240], [144, 240], [368, 240], [490, 240],
+    [22, 272], [336, 272], [368, 272], [490, 272],
+    [22, 490], [336, 490], [368, 490], [490, 490],
   ]
   for (const [rx, ry] of rivets) {
-    ctx.fillStyle = '#1d2229'
+    ctx.fillStyle = 'rgba(8,10,14,0.35)'
     ctx.beginPath()
-    ctx.arc(rx, ry, 6, 0, Math.PI * 2)
+    ctx.arc(rx, ry + 3, 7.5, 0, Math.PI * 2)
     ctx.fill()
-    ctx.fillStyle = '#8b96a5'
+    ctx.fillStyle = '#141920'
     ctx.beginPath()
-    ctx.arc(rx - 1, ry - 1, 3.8, 0, Math.PI * 2)
+    ctx.arc(rx, ry, 5.5, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.fillStyle = '#9aa6b4'
+    ctx.beginPath()
+    ctx.arc(rx - 1, ry - 1, 3.2, 0, Math.PI * 2)
     ctx.fill()
   }
 
@@ -56,6 +114,71 @@ export function makeBrushedMetalTexture(): THREE.CanvasTexture {
   tex.colorSpace = THREE.SRGBColorSpace
   tex.wrapS = THREE.RepeatWrapping
   tex.wrapT = THREE.RepeatWrapping
+  return tex
+}
+
+export function makeArmorBumpTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas')
+  c.width = 512
+  c.height = 512
+  const ctx = c.getContext('2d')!
+  ctx.fillStyle = '#808080'
+  ctx.fillRect(0, 0, 512, 512)
+
+  for (let i = 0; i < 3200; i++) {
+    const v = 112 + Math.floor(Math.random() * 32)
+    ctx.fillStyle = `rgb(${v},${v},${v})`
+    ctx.fillRect(Math.random() * 512, Math.random() * 512, 2, 2)
+  }
+
+  // Deep engraved panel-line grooves
+  ctx.strokeStyle = '#181818'
+  ctx.lineWidth = 4
+  ctx.strokeRect(8, 8, 496, 496)
+  ctx.beginPath()
+  ctx.moveTo(0, 256)
+  ctx.lineTo(148, 256)
+  ctx.lineTo(176, 228)
+  ctx.lineTo(336, 228)
+  ctx.lineTo(364, 256)
+  ctx.lineTo(512, 256)
+  ctx.moveTo(160, 8)
+  ctx.lineTo(160, 240)
+  ctx.moveTo(352, 240)
+  ctx.lineTo(352, 504)
+  ctx.stroke()
+
+  const tex = new THREE.CanvasTexture(c)
+  tex.wrapS = THREE.RepeatWrapping
+  tex.wrapT = THREE.RepeatWrapping
+  return tex
+}
+
+export function makeGratingTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas')
+  c.width = 256
+  c.height = 256
+  const ctx = c.getContext('2d')!
+  ctx.fillStyle = '#12171d'
+  ctx.fillRect(0, 0, 256, 256)
+  ctx.strokeStyle = '#3f4b57'
+  ctx.lineWidth = 6
+  for (let i = -256; i < 512; i += 24) {
+    ctx.beginPath()
+    ctx.moveTo(i, 0)
+    ctx.lineTo(i + 256, 256)
+    ctx.moveTo(i + 256, 0)
+    ctx.lineTo(i, 256)
+    ctx.stroke()
+  }
+  ctx.strokeStyle = '#090c10'
+  ctx.lineWidth = 8
+  ctx.strokeRect(4, 4, 248, 248)
+  const tex = new THREE.CanvasTexture(c)
+  tex.colorSpace = THREE.SRGBColorSpace
+  tex.wrapS = THREE.RepeatWrapping
+  tex.wrapT = THREE.RepeatWrapping
+  tex.repeat.set(3, 3)
   return tex
 }
 

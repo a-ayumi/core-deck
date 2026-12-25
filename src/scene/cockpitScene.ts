@@ -10,6 +10,7 @@ import {
 } from './greebles.ts'
 import { LeftDoor } from './leftDoor.ts'
 import {
+  addPanelEdges,
   makeBezelBox,
   makeDetailedCoreCartridge,
   makeDetailedMushroomButton,
@@ -19,11 +20,22 @@ import {
 import { RightDoor } from './rightDoor.ts'
 import {
   DynamicDisplay,
+  makeArmorBumpTexture,
   makeBrushedMetalTexture,
   makeGlassCrackTexture,
+  makeGratingTexture,
   makeHazardStripeTexture,
   makeLinearScaleTexture,
 } from './textures.ts'
+
+function easeInOutCubic(t: number): number {
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2
+}
+
+function heavyDoorEase(progress: number): number {
+  if (progress <= 0.22) return 0
+  return easeInOutCubic(Math.min(1, (progress - 0.22) / 0.78))
+}
 
 interface GlassShard {
   mesh: THREE.Mesh
@@ -71,8 +83,10 @@ export class CockpitScene {
   private canopyHUD = new DynamicDisplay(768, 256, true)
   private visorHUD = new DynamicDisplay(512, 256, true)
 
-  // Shared procedural textures
+  // Shared procedural weathered SF textures
   private metalTex = makeBrushedMetalTexture()
+  private armorBumpTex = makeArmorBumpTexture()
+  private gratingTex = makeGratingTexture()
   private hazardTex = makeHazardStripeTexture()
   private glassTextures = [
     makeGlassCrackTexture(0),
@@ -97,6 +111,13 @@ export class CockpitScene {
   private droneRecoil = 0
   private slashBeamMesh!: THREE.Mesh
   private slashBeamMat!: THREE.MeshBasicMaterial
+
+  // 5-Face Cockpit: Overhead Ceiling & Footwell Floor deployable groups
+  private overheadPivot!: THREE.Group
+  private overheadLeds: THREE.MeshStandardMaterial[] = []
+  private footwellPivot!: THREE.Group
+  private pedalL!: THREE.Group
+  private pedalR!: THREE.Group
 
   // Hydraulic door pistons bridging console pillars to swinging doors
   private pistonL!: THREE.Mesh
@@ -147,8 +168,8 @@ export class CockpitScene {
   constructor(container: HTMLElement) {
     this.container = container
     this.scene = new THREE.Scene()
-    this.scene.background = new THREE.Color(0x0b1017)
-    this.scene.fog = new THREE.FogExp2(0x0a1018, 0.032)
+    this.scene.background = new THREE.Color(0x060a0f)
+    this.scene.fog = new THREE.FogExp2(0x070c12, 0.036)
 
     this.camera = new THREE.PerspectiveCamera(48, 1, 0.1, 60)
 
@@ -158,7 +179,7 @@ export class CockpitScene {
     })
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
-    this.renderer.toneMappingExposure = 1.32
+    this.renderer.toneMappingExposure = 1.24
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = THREE.PCFShadowMap
 
@@ -172,8 +193,10 @@ export class CockpitScene {
     this.buildCoreDriveBay()
     this.buildLowerDeck()
     this.buildDropDownVisor()
+    this.buildOverheadCanopy()
+    this.buildFootwellDeck()
 
-    // 観音開き Clamshell Left & Right Doors
+    // Wide-opening heavy armored Left & Right Doors
     this.leftDoor = new LeftDoor(this.hitTargets, this.metalTex, this.hazardTex)
     this.rightDoor = new RightDoor(this.hitTargets, this.metalTex, this.hazardTex)
     this.scene.add(this.leftDoor.pivot)
@@ -201,17 +224,17 @@ export class CockpitScene {
     c.height = 128
     const ctx = c.getContext('2d')!
     const grad = ctx.createLinearGradient(0, 0, 0, 128)
-    grad.addColorStop(0, '#c8dff5')
-    grad.addColorStop(0.4, '#50647a')
-    grad.addColorStop(0.6, '#26303d')
-    grad.addColorStop(1, '#121820')
+    grad.addColorStop(0, '#9bb6cf')
+    grad.addColorStop(0.38, '#3d4c5c')
+    grad.addColorStop(0.62, '#1b232c')
+    grad.addColorStop(1, '#0b0f14')
     ctx.fillStyle = grad
     ctx.fillRect(0, 0, 256, 128)
-    ctx.fillStyle = 'rgba(255,250,235,0.88)'
-    ctx.fillRect(28, 16, 86, 18)
-    ctx.fillRect(142, 16, 86, 18)
-    ctx.fillStyle = 'rgba(110,210,255,0.6)'
-    ctx.fillRect(10, 52, 236, 10)
+    ctx.fillStyle = 'rgba(240,248,255,0.75)'
+    ctx.fillRect(28, 16, 86, 16)
+    ctx.fillRect(142, 16, 86, 16)
+    ctx.fillStyle = 'rgba(65,195,245,0.52)'
+    ctx.fillRect(10, 54, 236, 8)
     const tex = new THREE.CanvasTexture(c)
     tex.mapping = THREE.EquirectangularReflectionMapping
     tex.colorSpace = THREE.SRGBColorSpace
@@ -243,33 +266,35 @@ export class CockpitScene {
     return m
   }
 
-  private makeMetalMat(color = 0x526070, roughness = 0.44, metalness = 0.58): THREE.MeshStandardMaterial {
+  private makeMetalMat(color = 0x526070, roughness = 0.72, metalness = 0.44): THREE.MeshStandardMaterial {
     return new THREE.MeshStandardMaterial({
       color,
       map: this.metalTex,
+      bumpMap: this.armorBumpTex,
+      bumpScale: 0.032,
       roughness,
       metalness,
     })
   }
 
   private buildLights(): void {
-    this.ambientLight = new THREE.HemisphereLight(0x8db0d6, 0x262e3a, 1.0)
+    this.ambientLight = new THREE.HemisphereLight(0x7c9db8, 0x1a212a, 0.78)
     this.scene.add(this.ambientLight)
 
-    this.keyLight = new THREE.DirectionalLight(0xeef5ff, 1.45)
-    this.keyLight.position.set(1.5, 5.2, 8.8)
+    this.keyLight = new THREE.DirectionalLight(0xe6f0fa, 1.55)
+    this.keyLight.position.set(2.2, 5.8, 9.2)
     this.keyLight.castShadow = true
     this.keyLight.shadow.mapSize.set(1024, 1024)
     this.keyLight.shadow.camera.near = 1
-    this.keyLight.shadow.camera.far = 24
+    this.keyLight.shadow.camera.far = 26
     this.scene.add(this.keyLight)
 
-    this.rimLight = new THREE.DirectionalLight(0x52a0e0, 0.88)
-    this.rimLight.position.set(-5.0, 3.0, 4.5)
+    this.rimLight = new THREE.DirectionalLight(0x3ba8e0, 1.05)
+    this.rimLight.position.set(-5.8, 3.4, 5.2)
     this.scene.add(this.rimLight)
 
-    this.consoleLight = new THREE.PointLight(0x3fd8ff, 0.55, 14, 1.4)
-    this.consoleLight.position.set(0, 0.4, 3.8)
+    this.consoleLight = new THREE.PointLight(0x3fd8ff, 0.65, 16, 1.35)
+    this.consoleLight.position.set(0, 0.4, 4.2)
     this.scene.add(this.consoleLight)
 
     this.coreGlowLight = new THREE.PointLight(0x22e5ff, 0, 8, 1.5)
@@ -944,6 +969,207 @@ export class CockpitScene {
     this.scene.add(this.visorArmPivot)
   }
 
+  private buildOverheadCanopy(): void {
+    // Hinged at top canopy arch; unfolds forward over the pilot's head during heavy deploy
+    this.overheadPivot = new THREE.Group()
+    this.overheadPivot.position.set(0, 4.12, 0.28)
+
+    const armorMat = this.makeMetalMat(0x36404c, 0.76, 0.42)
+    const beamMat = this.makeMetalMat(0x4b5766, 0.64, 0.56)
+
+    // Main angled overhead ceiling slab
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(4.56, 0.22, 3.1), armorMat)
+    roof.position.set(0, 0.14, 1.55)
+    addPanelEdges(roof, 0x06090e, 0.85)
+    this.overheadPivot.add(roof)
+
+    // Twin Gundam/GitS structural roll-cage side beams framing the ceiling
+    for (const sx of [-2.12, 2.12]) {
+      const sideBeam = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.34, 3.32), beamMat)
+      sideBeam.position.set(sx, -0.04, 1.62)
+      addPanelEdges(sideBeam, 0x06090e, 0.85)
+      this.overheadPivot.add(sideBeam)
+
+      // Diagonal corner gusset struts
+      const gusset = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.72, 0.24), beamMat)
+      gusset.position.set(sx * 0.84, -0.26, 0.42)
+      gusset.rotation.z = sx < 0 ? -0.72 : 0.72
+      addPanelEdges(gusset, 0x06090e, 0.8)
+      this.overheadPivot.add(gusset)
+    }
+
+    // Overhead central instrument pod (facing downward toward seated pilot)
+    const pod = new THREE.Group()
+    pod.position.set(0, -0.02, 1.65)
+    pod.rotation.x = Math.PI / 2
+
+    pod.add(makeBezelBox(3.48, 2.15, 0.16, 0x1e252e, 0x526070, this.metalTex, true))
+
+    const hdr = makePlate('OVERHEAD // LIFE SUPPORT & ECM', 2.48, 0.24, '#38e8ff', '#0e161d')
+    hdr.position.set(0, 0.84, 0.11)
+    pod.add(hdr)
+
+    // 4 overhead annunciator LEDs + labels
+    const labels = ['O2 FLOW', 'CABIN PSI', 'RADAR', 'EJECT']
+    const colors = [0x39f27a, 0x38e8ff, 0xffcf5c, 0xff3b3b]
+    labels.forEach((lbl, idx) => {
+      const lx = -1.14 + idx * 0.76
+      const led = makeJeweledLed(0x1e262e, colors[idx], 0.068)
+      led.group.position.set(lx, 0.34, 0.11)
+      pod.add(led.group)
+      this.overheadLeds.push(led.mat)
+
+      const tag = makePlate(lbl, 0.64, 0.18, '#ffd166', '#141920')
+      tag.position.set(lx, 0.04, 0.105)
+      pod.add(tag)
+    })
+
+    // Dual overhead intake louvers & tactical stencils
+    const ventL = makeVentLouver(1.26, 0.44, 5)
+    ventL.position.set(-0.84, -0.5, 0.09)
+    pod.add(ventL)
+    const ventR = makeVentLouver(1.26, 0.44, 5)
+    ventR.position.set(0.84, -0.5, 0.09)
+    pod.add(ventR)
+
+    const ejectTag = makeStencilDecal('CAUTION // CANOPY JETTISON', 1.96, 0.2, '#ff7b54')
+    ejectTag.position.set(0, -0.9, 0.11)
+    pod.add(ejectTag)
+
+    addScrewRow(pod, -1.56, 0.96, 1.56, 0.96, 0.105, 8, 0.025)
+    addScrewRow(pod, -1.56, -0.96, 1.56, -0.96, 0.105, 8, 0.025)
+
+    // Ceiling wiring looms & copper coolant pipe flanking the pod
+    pod.add(
+      makeWireBundle(
+        [
+          new THREE.Vector3(-1.82, 0.9, 0.12),
+          new THREE.Vector3(-1.82, 0, 0.15),
+          new THREE.Vector3(-1.82, -0.9, 0.12),
+        ],
+        [0xe63946, 0xffd166, 0x38bdf8],
+        0.026,
+      ),
+    )
+    pod.add(
+      makeHydraulicPipe(
+        [
+          new THREE.Vector3(1.82, 0.9, 0.13),
+          new THREE.Vector3(1.82, 0, 0.15),
+          new THREE.Vector3(1.82, -0.9, 0.13),
+        ],
+        0.04,
+        0x9c7246,
+      ),
+    )
+
+    this.overheadPivot.add(pod)
+    this.scene.add(this.overheadPivot)
+  }
+
+  private buildFootwellDeck(): void {
+    // Hinged at bottom of center console; unfolds forward under pilot's knees & feet
+    this.footwellPivot = new THREE.Group()
+    this.footwellPivot.position.set(0, -3.98, 0.24)
+
+    const grateMat = new THREE.MeshStandardMaterial({
+      color: 0xbac6d4,
+      map: this.gratingTex,
+      roughness: 0.82,
+      metalness: 0.45,
+    })
+    const beamMat = this.makeMetalMat(0x3a4450, 0.72, 0.5)
+
+    // Heavy diamond-grating floor deck
+    const floorDeck = new THREE.Mesh(new THREE.BoxGeometry(4.48, 0.22, 3.25), grateMat)
+    floorDeck.position.set(0, -0.12, 1.58)
+    addPanelEdges(floorDeck, 0x06090e, 0.85)
+    this.footwellPivot.add(floorDeck)
+
+    // Side sill curbs framing the footwell
+    for (const sx of [-2.12, 2.12]) {
+      const sill = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.34, 3.3), beamMat)
+      sill.position.set(sx, 0.04, 1.58)
+      addPanelEdges(sill, 0x06090e, 0.82)
+      this.footwellPivot.add(sill)
+    }
+
+    // Center floor hydraulic conduit tunnel
+    const tunnel = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.26, 2.95), beamMat)
+    tunnel.position.set(0, 0.1, 1.55)
+    addPanelEdges(tunnel, 0x06090e, 0.82)
+    this.footwellPivot.add(tunnel)
+
+    const floorTag = makeStencilDecal('RUDDER // HYDR FLOOR', 1.48, 0.22, '#ffd166')
+    floorTag.rotation.x = -Math.PI / 2
+    floorTag.position.set(0, 0.245, 2.35)
+    this.footwellPivot.add(floorTag)
+
+    // Thick copper & steel hydraulic pipes + braided wire bundle along the floor tunnel
+    this.footwellPivot.add(
+      makeHydraulicPipe(
+        [
+          new THREE.Vector3(-0.42, 0.08, 0.18),
+          new THREE.Vector3(-0.42, 0.08, 1.55),
+          new THREE.Vector3(-0.42, 0.08, 2.95),
+        ],
+        0.046,
+        0x9c7246,
+      ),
+    )
+    this.footwellPivot.add(
+      makeWireBundle(
+        [
+          new THREE.Vector3(0.42, 0.07, 0.18),
+          new THREE.Vector3(0.42, 0.07, 1.55),
+          new THREE.Vector3(0.42, 0.07, 2.95),
+        ],
+        [0xe63946, 0xffd166, 0x38bdf8],
+        0.026,
+      ),
+    )
+
+    // Left & Right Articulated Steel Foot Rudder Pedals
+    const buildPedal = (x: number): THREE.Group => {
+      const pGrp = new THREE.Group()
+      pGrp.position.set(x, 0.08, 1.92)
+
+      const stalk = new THREE.Mesh(
+        new THREE.BoxGeometry(0.14, 0.62, 0.14),
+        new THREE.MeshStandardMaterial({ color: 0x7b8896, roughness: 0.42, metalness: 0.78 }),
+      )
+      stalk.position.set(0, 0.22, -0.18)
+      stalk.rotation.x = 0.45
+      addPanelEdges(stalk, 0x070a0f, 0.75)
+      pGrp.add(stalk)
+
+      const plate = new THREE.Mesh(
+        new THREE.BoxGeometry(0.68, 0.82, 0.1),
+        this.makeMetalMat(0x4b5866, 0.68, 0.54),
+      )
+      plate.position.set(0, 0.36, 0.05)
+      plate.rotation.x = -0.58
+      addPanelEdges(plate, 0x06090e, 0.85)
+      pGrp.add(plate)
+
+      const hazardStrip = new THREE.Mesh(
+        new THREE.BoxGeometry(0.62, 0.14, 0.12),
+        new THREE.MeshStandardMaterial({ map: this.hazardTex, roughness: 0.6 }),
+      )
+      hazardStrip.position.set(0, 0.62, -0.1)
+      hazardStrip.rotation.x = -0.58
+      pGrp.add(hazardStrip)
+
+      this.footwellPivot.add(pGrp)
+      return pGrp
+    }
+
+    this.pedalL = buildPedal(-1.12)
+    this.pedalR = buildPedal(1.12)
+
+    this.scene.add(this.footwellPivot)
+  }
+
   private buildParticles(): void {
     const shardGeo = new THREE.TetrahedronGeometry(0.11, 0)
     const shardMat = new THREE.MeshPhysicalMaterial({
@@ -1110,29 +1336,48 @@ export class CockpitScene {
     const aspect = this.camera.aspect
     const vRad = THREE.MathUtils.degToRad(this.camera.fov * 0.5)
     const tanHalf = Math.tan(vRad)
+    const deployP = heavyDoorEase(hatchProgress)
 
     if (this.isWideLayout) {
-      // Desktop widescreen: compact close-up when sealed, panoramic 3-wing wrap-around when open
-      const needWidth = THREE.MathUtils.lerp(4.65, 8.85, hatchProgress)
-      const needHeight = THREE.MathUtils.lerp(8.5, 9.05, hatchProgress)
+      // Desktop widescreen: compact close-up when sealed, immersive 5-face wrap-around when open
+      const needWidth = THREE.MathUtils.lerp(4.65, 9.6, deployP)
+      const needHeight = THREE.MathUtils.lerp(8.5, 9.35, deployP)
       const dist = Math.max(needHeight / (2 * tanHalf), needWidth / (2 * tanHalf * aspect))
-      this.goalCamPos.set(0, 0.14, dist + THREE.MathUtils.lerp(0.85, 1.45, hatchProgress))
-      this.goalCamTarget.set(0, 0.04, THREE.MathUtils.lerp(0.85, 0.45, hatchProgress))
-    } else if (hatchProgress < 0.28) {
+      if (deployP > 0.35 && this.activeDeck === 'up') {
+        this.goalCamPos.set(0, -0.45, dist * 0.86)
+        this.goalCamTarget.set(0, 3.65, 1.85)
+      } else if (deployP > 0.35 && this.activeDeck === 'down') {
+        this.goalCamPos.set(0, 0.55, dist * 0.86)
+        this.goalCamTarget.set(0, -3.55, 1.75)
+      } else {
+        this.goalCamPos.set(0, 0.14, dist + THREE.MathUtils.lerp(0.85, 1.25, deployP))
+        this.goalCamTarget.set(0, 0.04, THREE.MathUtils.lerp(0.85, 0.45, deployP))
+      }
+    } else if (hatchProgress < 0.3) {
       // Mobile portrait sealed compact view: frame Passcode + Retina + Sigil + Gears clearly
       const dist = Math.max(8.45 / (2 * tanHalf), 4.65 / (2 * tanHalf * aspect))
       this.goalCamPos.set(0, 0.1, dist + 0.7)
       this.goalCamTarget.set(0, 0.02, 0.85)
     } else if (this.activeDeck === 'left') {
-      // Seated center head-turn LEFT: stay in center pilot seat, turn gaze toward LeftDoor!
-      const seatZ = Math.max(8.6 / (2 * tanHalf), 3.65 / (2 * tanHalf * aspect)) + 0.55
-      this.goalCamPos.set(0.32, 0.1, seatZ)
-      this.goalCamTarget.set(-2.9, -0.02, 1.65)
+      // Seated center head-turn LEFT toward wide-open LeftDoor (-144°)
+      const seatZ = Math.max(8.6 / (2 * tanHalf), 3.75 / (2 * tanHalf * aspect)) + 0.55
+      this.goalCamPos.set(0.35, 0.1, seatZ)
+      this.goalCamTarget.set(-3.1, -0.02, 1.38)
     } else if (this.activeDeck === 'right') {
-      // Seated center head-turn RIGHT: stay in center pilot seat, turn gaze toward RightDoor!
-      const seatZ = Math.max(8.6 / (2 * tanHalf), 3.65 / (2 * tanHalf * aspect)) + 0.55
-      this.goalCamPos.set(-0.32, 0.1, seatZ)
-      this.goalCamTarget.set(2.9, -0.02, 1.65)
+      // Seated center head-turn RIGHT toward wide-open RightDoor (+144°)
+      const seatZ = Math.max(8.6 / (2 * tanHalf), 3.75 / (2 * tanHalf * aspect)) + 0.55
+      this.goalCamPos.set(-0.35, 0.1, seatZ)
+      this.goalCamTarget.set(3.1, -0.02, 1.38)
+    } else if (this.activeDeck === 'up') {
+      // Seated center head-tilt UP toward angled Overhead Ceiling Canopy & Visor
+      const seatZ = Math.max(8.4 / (2 * tanHalf), 4.6 / (2 * tanHalf * aspect)) + 0.1
+      this.goalCamPos.set(0, -1.05, seatZ * 0.88)
+      this.goalCamTarget.set(0, 3.65, 1.45)
+    } else if (this.activeDeck === 'down') {
+      // Seated center head-tilt DOWN toward Lower Deck Throttles & Footwell Pedals
+      const seatZ = Math.max(8.4 / (2 * tanHalf), 4.6 / (2 * tanHalf * aspect)) + 0.1
+      this.goalCamPos.set(0, 0.95, seatZ * 0.9)
+      this.goalCamTarget.set(0, -3.55, 1.65)
     } else {
       // Seated center straight ahead
       const seatZ = Math.max(8.8 / (2 * tanHalf), 4.85 / (2 * tanHalf * aspect)) + 0.55
@@ -1174,7 +1419,7 @@ export class CockpitScene {
 
     this.camera.aspect = aspect
     this.isWideLayout = aspect >= 1.05
-    this.camera.fov = this.isWideLayout ? 46 : 50
+    this.camera.fov = this.isWideLayout ? 50 : 52
 
     this.computeCameraGoal(this.lastHatchProgress)
     this.curCamPos.copy(this.goalCamPos)
@@ -1191,23 +1436,35 @@ export class CockpitScene {
     this.time += dt
     const t = this.time
     this.lastHatchProgress = state.hatch.progress
+    const deployP = heavyDoorEase(state.hatch.progress)
 
-    // Update clamshell left & right doors
+    // Update wide-opening left & right armored doors
     this.leftDoor.update(dt, state)
     this.rightDoor.update(dt, state)
 
-    // Continuous thick pressurized steam pouring from center seam while heavy geared doors open
-    if (state.hatch.progress > 0.02 && state.hatch.progress < 0.92) {
-      const rate = this.quality === 'high' ? 28 : 12
+    // Deploy 5-Face Overhead Canopy (angled downward toward pilot) & Footwell Floor Deck
+    this.overheadPivot.visible = state.hatch.progress > 0.24
+    this.overheadPivot.rotation.x = THREE.MathUtils.lerp(-1.25, -0.34, deployP)
+
+    this.footwellPivot.visible = state.hatch.progress > 0.24
+    this.footwellPivot.rotation.x = THREE.MathUtils.lerp(1.25, -0.06, deployP)
+
+    // Articulated rudder pedals respond subtly to dual throttles
+    this.pedalL.rotation.x = state.throttleL * 0.28
+    this.pedalR.rotation.x = state.throttleR * 0.28
+
+    // Continuous thick pressurized steam pouring from center seam, top & bottom while gears & doors deploy
+    if (state.hatch.progress > 0.02 && state.hatch.progress < 0.94) {
+      const rate = this.quality === 'high' ? 32 : 14
       if (Math.random() < dt * rate) {
-        const yOff = (Math.random() - 0.5) * 6.0
-        this.spawnSteamBurst(new THREE.Vector3(0, yOff, 1.05), 2, 0.5, 1.25)
+        const yOff = (Math.random() - 0.5) * 6.4
+        this.spawnSteamBurst(new THREE.Vector3(0, yOff, 1.05), 2, 0.6, 1.3)
       }
     }
 
     // Subtle hydraulic piston strut tracking
-    this.pistonL.scale.x = 0.65 + state.hatch.progress * 0.45
-    this.pistonR.scale.x = 0.65 + state.hatch.progress * 0.45
+    this.pistonL.scale.x = 0.65 + deployP * 0.52
+    this.pistonR.scale.x = 0.65 + deployP * 0.52
 
     // Dynamic lighting
     const isDark = state.powerState === 'DARK'
@@ -1216,15 +1473,26 @@ export class CockpitScene {
     const core = state.coreSlot.insertedCoreId ? CORES[state.coreSlot.insertedCoreId] : null
     const coreColor = core ? core.primaryColor : 0x22e5ff
 
-    this.ambientLight.intensity = isDark ? 0.72 : isOvr ? 0.96 : 1.0
+    // Overhead annunciator LEDs react to power & overdrive state
+    this.overheadLeds.forEach((m, i) => {
+      m.emissiveIntensity = isDark
+        ? 0.06
+        : isOvr
+          ? 1.5 + Math.sin(t * 14 + i) * 0.7
+          : i === 3
+            ? 0.45
+            : 1.5
+    })
+
+    this.ambientLight.intensity = isDark ? 0.58 : isOvr ? 0.88 : 0.82
     this.consoleLight.color.setHex(isOvr ? 0xff4242 : isFault ? 0xff7030 : coreColor)
     this.consoleLight.intensity = isDark
-      ? 0.35
+      ? 0.38
       : isOvr
-        ? 2.2 + Math.sin(t * 16) * 0.6
+        ? 2.3 + Math.sin(t * 16) * 0.6
         : state.powerState === 'ACTIVE'
-          ? 1.6
-          : 0.95
+          ? 1.7
+          : 1.05
 
     const pulse = core && state.coreSlot.locked ? 0.6 + 0.4 * Math.abs(Math.sin(state.coreSlot.standbyBeat * Math.PI)) : 0
     this.coreGlowLight.color.setHex(coreColor)

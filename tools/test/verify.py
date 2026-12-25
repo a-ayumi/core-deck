@@ -99,11 +99,11 @@ def main():
                 s_ret = page.evaluate("() => window.__coreDeck.state()")
             assert s_ret["auth"]["retinaOk"] is True, f"expected retinaOk, got {s_ret['auth']}"
 
-            # Insert Geometric Sigil -> triggers auto HATCH_OPEN with gears & pressurized steam!
+            # Insert Geometric Sigil -> triggers auto HATCH_OPEN with slow heavy 2-stage gear & steam deploy!
             page.evaluate("""() => {
                 const d = window.__coreDeck;
                 d.insertSigil();
-                d.step(0.05, 16);
+                d.step(0.05, 28);
             }""")
             s_mid = page.evaluate("() => window.__coreDeck.state()")
             assert s_mid["auth"]["allUnlocked"] is True, f"expected allUnlocked, got {s_mid['auth']}"
@@ -111,8 +111,8 @@ def main():
             page.wait_for_timeout(120)
             page.screenshot(path=str(out_dir / "00b_phone_hatch_opening.png"))
 
-            # Finish opening
-            page.evaluate("() => window.__coreDeck.step(0.05, 30)")
+            # Finish heavy 2.5s opening
+            page.evaluate("() => window.__coreDeck.step(0.05, 42)")
             s_open = page.evaluate("() => window.__coreDeck.state()")
             assert s_open["hatch"]["progress"] > 0.98, f"expected hatch fully open, got {s_open['hatch']['progress']}"
             page.wait_for_timeout(140)
@@ -138,6 +138,23 @@ def main():
             assert s_left["shiftGate"] == "DRV", f"expected DRV sync, got {s_left['shiftGate']}"
             page.wait_for_timeout(150)
             page.screenshot(path=str(out_dir / "02_phone_left_door.png"))
+
+            # 2b. Seated Head-Tilt UP (Overhead Ceiling Canopy) & DOWN (Footwell Pedals)
+            page.evaluate("""() => {
+                const d = window.__coreDeck;
+                d.setDeck('up', true);
+                d.step(0.04, 4);
+            }""")
+            page.wait_for_timeout(120)
+            page.screenshot(path=str(out_dir / "02b_phone_up_overhead.png"))
+
+            page.evaluate("""() => {
+                const d = window.__coreDeck;
+                d.setDeck('down', true);
+                d.step(0.04, 4);
+            }""")
+            page.wait_for_timeout(120)
+            page.screenshot(path=str(out_dir / "02c_phone_down_footwell.png"))
 
             # 3. Center Console: cold start ACTIVE + Visor drop & lock-on
             page.evaluate("""() => {
