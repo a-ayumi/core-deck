@@ -154,6 +154,16 @@ export interface CockpitState {
     left: number
     right: number
   }
+  hyperdrive: {
+    lever: number
+    engaged: boolean
+    warpStretch: number
+  }
+  overheadKnobs: [number, number, number]
+  auxButtons: boolean[]
+  powerDist: [number, number, number]
+  weaponToggles: [boolean, boolean, boolean]
+  cannonPulse: number
   heat: number
   powerOutput: number
   syncRate: number
@@ -173,6 +183,12 @@ export type CockpitEvent =
   | { type: 'LIMITER_EXTRACT' }
   | { type: 'LIMITER_REINSERT' }
   | { type: 'PEDAL_PRESS'; side: 'L' | 'R' }
+  | { type: 'HYPERDRIVE'; engaged: boolean }
+  | { type: 'OVERHEAD_KNOB'; index: number; value: number }
+  | { type: 'AUX_BUTTON'; index: number; value: boolean }
+  | { type: 'POWER_DIST'; index: number; value: number }
+  | { type: 'WEAPON_TOGGLE'; index: number; value: boolean }
+  | { type: 'CANNON_FIRE'; mode: 'laser' | 'ion' | 'torp' }
   | { type: 'CORE_INSERT'; coreId: CoreId }
   | { type: 'CORE_REMOVE'; coreId: CoreId }
   | { type: 'CORE_LOCK'; locked: boolean; coreId: CoreId | null }

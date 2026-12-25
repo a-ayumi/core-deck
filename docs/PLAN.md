@@ -74,5 +74,14 @@
 - **ビルド**：`npm run typecheck && npm run build` 成功（`dist/assets/index-ixsOcCcW.js` 737.69 kB, gzip 191.91 kB）
 - **自動検証（`tools/test/verify.py`）**：終了コード `0`・エラー `0`・WebGL/Three 警告 `0`。リミッター回転→引抜（`limiter.extracted: true`）・天井トグル・左ペダル踏み込み（`pedals.left > 0.5`）まで全項目合格、`02b` / `02c` / `05` / `07` を目視確認済み
 
-
-
+## 11. Phase 2.0 宇宙戦闘機風・囲まれコックピット＆上左右コンソール大幅増設（2026-12-25 計測）
+- **「操縦席の中に座って囲まれる」立体視点＆構造**：
+  - カメラを操縦席内部へ前進配置し広角化（`FOV 56°` デスクトップ / `58°` スマホ縦）
+  - 正面キャノピーに放射状の装甲支柱（Canopy Struts）＋84星の3Dハイパースペース星雲（ワープ時に光条へ延伸）＋8発プールのツイン・ターボレーザー弾を追加
+  - 左右ドア先端に**内向き2段折れ拡張コンソール翼（Left / Right Extension Wings）**を増設し、パイロットの真横〜斜め前を完全に包み込むラップアラウンド操縦席を実現
+- **上・左・右の操作ギミック大幅増設（計25系統以上を新規追加）**：
+  - **上（Overhead Bay 2）**：複式 **HYPERDRIVE スライドレバー**（ワープ起動＆タービン加速SE）・**3連ローレットノブ**（`SHD / NAV / COM`）・**6連バックライト押ボタン群**
+  - **左拡張翼（Port Flank）**：**8連バックライト・プッシュボタンマトリクス**・**3系統エネルギー配分縦フェーダー**（`ENG / WPN / SHD`）
+  - **右拡張翼（Stbd Flank）**：**3連武装アーミングトグル**（`LASER / ION / TORP`）・**ツイン・ターボレーザー発射パッド＆4本キャパシタゲージ**（武装別の発射SE＆光弾発射）
+- **ビルド**：`npm run typecheck && npm run build` 成功（`dist/assets/index-Cl4kKgtV.js` 751.86 kB, gzip 195.76 kB）
+- **自動検証（`tools/test/verify.py`）**：終了コード `0`・エラー `0`・WebGL/Three 警告 `0`。`02_phone_left_door.png`, `02b_phone_up_overhead.png`, `05_phone_right_door.png`, `07_desktop_clamshell_open.png`（ハイパードライブ光条＋レーザー発射＋左右拡張翼囲まれ視点）を目視確認済み

@@ -186,6 +186,19 @@ export class CockpitEngine {
         left: 0,
         right: 0,
       },
+      hyperdrive: {
+        lever: 0,
+        engaged: false,
+        warpStretch: 0,
+      },
+      overheadKnobs: [0.65, 0.35, 0.5],
+      auxButtons: [
+        true, false, true, false, false, true, // 0..5: Overhead 6-button bank
+        true, true, false, true, false, false, true, false, // 6..13: Left extension 8-button matrix
+      ],
+      powerDist: [0.7, 0.6, 0.5],
+      weaponToggles: [true, false, false],
+      cannonPulse: 0,
       heat: 0,
       powerOutput: 0,
       syncRate: 0,
@@ -1278,9 +1291,12 @@ export class CockpitEngine {
       s.heat = clamp(s.heat - PASSIVE_COOL_RATE * dt, 0, OVERHEAT_THRESHOLD)
     }
 
-    // Smooth hydraulic spring-back on interactive footwell rudder pedals
+    // Smooth hydraulic spring-back on interactive footwell rudder pedals & hyperdrive warp stretch
     s.pedals.left = Math.max(0, s.pedals.left - dt * 2.6)
     s.pedals.right = Math.max(0, s.pedals.right - dt * 2.6)
+    const targetWarp = s.hyperdrive.engaged ? 1 : 0
+    s.hyperdrive.warpStretch += (targetWarp - s.hyperdrive.warpStretch) * Math.min(1, dt * 3.8)
+    s.cannonPulse = Math.max(0, s.cannonPulse - dt * 5.2)
 
     this.recomputeStatus()
   }
@@ -1348,6 +1364,63 @@ export class CockpitEngine {
     if (side === 'L') this.state.pedals.left = 1
     else this.state.pedals.right = 1
     this.emit({ type: 'PEDAL_PRESS', side })
+  }
+
+  setHyperdriveLever(v: number): void {
+    const hd = this.state.hyperdrive
+    const prevEngaged = hd.engaged
+    hd.lever = clamp(v, 0, 1)
+    hd.engaged = hd.lever >= 0.72
+    if (hd.engaged !== prevEngaged) {
+      this.emit({ type: 'HYPERDRIVE', engaged: hd.engaged })
+    }
+  }
+
+  toggleHyperdrive(): void {
+    const next = !this.state.hyperdrive.engaged
+    this.state.hyperdrive.lever = next ? 1 : 0
+    this.state.hyperdrive.engaged = next
+    this.emit({ type: 'HYPERDRIVE', engaged: next })
+  }
+
+  rotateOverheadKnob(index: number, delta: number): void {
+    if (index < 0 || index > 2) return
+    const prevStep = Math.floor(this.state.overheadKnobs[index] * 8)
+    this.state.overheadKnobs[index] = wrap01(this.state.overheadKnobs[index] + delta)
+    const nextStep = Math.floor(this.state.overheadKnobs[index] * 8)
+    if (nextStep !== prevStep) {
+      this.emit({ type: 'OVERHEAD_KNOB', index, value: this.state.overheadKnobs[index] })
+    }
+  }
+
+  pressAuxButton(index: number): void {
+    if (index < 0 || index >= this.state.auxButtons.length) return
+    this.state.auxButtons[index] = !this.state.auxButtons[index]
+    this.emit({ type: 'AUX_BUTTON', index, value: this.state.auxButtons[index] })
+  }
+
+  setPowerDist(index: number, value: number): void {
+    if (index < 0 || index > 2) return
+    const clamped = clamp(value, 0, 1)
+    const prevStep = Math.floor(this.state.powerDist[index] * 6)
+    this.state.powerDist[index] = clamped
+    const nextStep = Math.floor(clamped * 6)
+    if (nextStep !== prevStep) {
+      this.emit({ type: 'POWER_DIST', index, value: clamped })
+    }
+  }
+
+  flipWeaponToggle(index: number): void {
+    if (index < 0 || index > 2) return
+    this.state.weaponToggles[index] = !this.state.weaponToggles[index]
+    this.emit({ type: 'WEAPON_TOGGLE', index, value: this.state.weaponToggles[index] })
+  }
+
+  fireCannon(): void {
+    const wt = this.state.weaponToggles
+    const mode: 'laser' | 'ion' | 'torp' = wt[2] ? 'torp' : wt[1] ? 'ion' : 'laser'
+    this.state.cannonPulse = 1.0
+    this.emit({ type: 'CANNON_FIRE', mode })
   }
 
   private isAllTogglesOn(): boolean {

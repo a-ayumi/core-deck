@@ -10,8 +10,16 @@ import {
   makeVentLouver,
   makeWireBundle,
 } from './greebles.ts'
-import { addPanelEdges, makeBezelBox, makeDetailedTrigger, makeJeweledLed, makePlate } from './parts.ts'
 import {
+  addPanelEdges,
+  makeBezelBox,
+  makeDetailedToggle,
+  makeDetailedTrigger,
+  makeJeweledLed,
+  makePlate,
+} from './parts.ts'
+import {
+  makeChamferedBox,
   makeSculptedClampClaw,
   makeSculptedHyperBlade,
   makeSculptedRevolverHammer,
@@ -86,6 +94,14 @@ export class RightDoor {
   private casings: SpentCasing[] = []
   private time = 0
 
+  // Star Wars Wrap-Around Right Extension Wing (Weapon arming toggles + Turbo-Laser Cannon trigger)
+  private extPivot = new THREE.Group()
+  private weaponTogglePivots: THREE.Group[] = []
+  private weaponToggleLeds: THREE.MeshStandardMaterial[] = []
+  private cannonBtnMesh!: THREE.Mesh
+  private cannonBtnMat!: THREE.MeshStandardMaterial
+  private cannonBars: THREE.MeshStandardMaterial[] = []
+
   constructor(
     hitTargets: THREE.Object3D[],
     metalTex: THREE.CanvasTexture,
@@ -107,6 +123,7 @@ export class RightDoor {
     this.buildSwordPedestal()
     this.buildRevolverBay()
     this.buildInteriorClutter()
+    this.buildRightExtension()
     this.buildCasingsPool()
   }
 
@@ -704,6 +721,103 @@ export class RightDoor {
     }
   }
 
+  private buildRightExtension(): void {
+    // Angled wrap-around Star Wars starboard side console attached to outer edge of RightDoor!
+    this.extPivot.position.set(1.1, 0, 0.02)
+
+    const panel = new THREE.Group()
+    panel.position.set(0.88, 0, 0)
+
+    const backSlab = makeBezelBox(1.72, 7.56, 0.16, 0x202731, 0x4e5c6d, this.metalTex, true)
+    panel.add(backSlab)
+
+    // Upper Bay: 3-Gang Heavy Weapons Arming Toggles (LASER / ION / TORP)
+    const armBay = new THREE.Group()
+    armBay.position.set(0, 2.26, 0.1)
+    armBay.add(makeBezelBox(1.52, 2.48, 0.12, 0x1d2029, 0x5c4b52, this.metalTex, true))
+    const armHdr = makePlate('WEAPONS ARM', 1.24, 0.2, '#ff6b54', '#1d1212')
+    armHdr.position.set(0, 1.04, 0.08)
+    armBay.add(armHdr)
+
+    const wLabels = ['LASER', 'ION', 'TORP']
+    wLabels.forEach((lbl, idx) => {
+      const sw = makeDetailedToggle(lbl, this.metalTex)
+      sw.group.position.set(-0.44 + idx * 0.44, 0.18, 0.06)
+      sw.group.scale.set(0.95, 0.95, 0.95)
+      this.weaponTogglePivots.push(sw.pivot)
+      this.weaponToggleLeds.push(sw.ledMat)
+      this.addHitBox(sw.group, `weapon-toggle:${idx}`, 0.42, 1.04, 0.62, 0, 0, 0.22)
+      armBay.add(sw.group)
+    })
+
+    const wNote = makeStencilDecal('LINKED FIRE // QUAD', 1.26, 0.18, '#ffd166')
+    wNote.position.set(0, -0.84, 0.08)
+    armBay.add(wNote)
+    panel.add(armBay)
+
+    // Middle Bay: Twin Turbo-Laser Cannon Fire Console (cannon-fire)
+    const canBay = new THREE.Group()
+    canBay.position.set(0, -0.26, 0.1)
+    canBay.add(makeBezelBox(1.52, 2.26, 0.12, 0x241a1d, 0x7c4648, this.metalTex, true))
+    const canHdr = makePlate('TURBOLASER', 1.24, 0.2, '#39f27a', '#101d15')
+    canHdr.position.set(0, 0.94, 0.08)
+    canBay.add(canHdr)
+
+    // 4 Capacitor charge bars above trigger pad
+    for (let i = 0; i < 4; i++) {
+      const bm = new THREE.MeshStandardMaterial({
+        color: 0x16241c,
+        emissive: 0x39f27a,
+        emissiveIntensity: 1.2,
+      })
+      this.cannonBars.push(bm)
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.12, 0.06), bm)
+      bar.position.set(-0.45 + i * 0.3, 0.62, 0.08)
+      canBay.add(bar)
+    }
+
+    // Large chamfered illuminated CANNON FIRE pad
+    this.cannonBtnMat = new THREE.MeshStandardMaterial({
+      color: 0x9c2020,
+      emissive: 0xff3b30,
+      emissiveIntensity: 1.1,
+      roughness: 0.26,
+      metalness: 0.22,
+    })
+    this.cannonBtnMesh = makeChamferedBox(1.06, 0.72, 0.2, 0.14, this.cannonBtnMat, 0.85)
+    this.cannonBtnMesh.position.set(0, -0.06, 0.16)
+    canBay.add(this.cannonBtnMesh)
+
+    const fireTag = makePlate('FIRE CANNON', 0.96, 0.2, '#ffe082', '#240f10')
+    fireTag.position.set(0, -0.78, 0.09)
+    canBay.add(fireTag)
+
+    this.addHitBox(canBay, 'cannon-fire', 1.38, 1.65, 0.72, 0, -0.08, 0.25)
+    panel.add(canBay)
+
+    // Lower Bay: Starboard Flank Louver, Wiring & Stencil
+    const loVent = makeVentLouver(1.32, 0.78, 6)
+    loVent.position.set(0, -2.18, 0.11)
+    panel.add(loVent)
+    const flankTag = makeStencilDecal('STBD FLANK // WEAPONS BUS', 1.46, 0.2, '#39f27a')
+    flankTag.position.set(0, -3.12, 0.11)
+    panel.add(flankTag)
+    panel.add(
+      makeWireBundle(
+        [
+          new THREE.Vector3(0.78, 3.4, 0.1),
+          new THREE.Vector3(0.78, 0, 0.12),
+          new THREE.Vector3(0.78, -3.4, 0.1),
+        ],
+        [0x39f27a, 0xffd166, 0xe63946],
+        0.024,
+      ),
+    )
+
+    this.extPivot.add(panel)
+    this.innerGroup.add(this.extPivot)
+  }
+
   handleEvent(event: CockpitEvent): void {
     switch (event.type) {
       case 'REVOLVER_FIRE':
@@ -723,8 +837,29 @@ export class RightDoor {
     const t = this.time
 
     const p = heavyDoorEase(state.hatch.progress)
-    // Open wide (+144° / +2.52 rad) with slow heavy 2-stage gear-first deploy
-    this.pivot.rotation.y = THREE.MathUtils.lerp(0, 2.52, p)
+    // Open into a 2-segment Star Wars wrap-around cockpit wall (+134° main + -34° inward side flank!)
+    this.pivot.rotation.y = THREE.MathUtils.lerp(0, 2.34, p)
+    this.extPivot.visible = state.hatch.progress > 0.34
+    this.extPivot.rotation.y = THREE.MathUtils.lerp(-1.4, -0.62, p)
+
+    // Animate 3-gang weapon toggles & Turbo-Laser Cannon pad
+    const isDarkWeap = state.powerState === 'DARK'
+    for (let i = 0; i < 3; i++) {
+      const on = state.weaponToggles[i]
+      const targetRot = on ? -0.58 : 0.58
+      this.weaponTogglePivots[i].rotation.x +=
+        (targetRot - this.weaponTogglePivots[i].rotation.x) * Math.min(1, dt * 16)
+      this.weaponToggleLeds[i].emissive.setHex(i === 2 ? 0xff444f : i === 1 ? 0x38e8ff : 0x39f27a)
+      this.weaponToggleLeds[i].emissiveIntensity = isDarkWeap ? 0.06 : on ? 1.9 : 0.12
+    }
+    const modeCol = state.weaponToggles[2] ? 0xff444f : state.weaponToggles[1] ? 0x38e8ff : 0x39f27a
+    this.cannonBtnMesh.position.z = 0.16 - state.cannonPulse * 0.08
+    this.cannonBtnMat.emissive.setHex(state.cannonPulse > 0.2 ? 0xfff0aa : modeCol)
+    this.cannonBtnMat.emissiveIntensity = isDarkWeap ? 0.12 : 0.9 + state.cannonPulse * 2.2
+    this.cannonBars.forEach((m, i) => {
+      m.emissive.setHex(modeCol)
+      m.emissiveIntensity = isDarkWeap ? 0.05 : state.cannonPulse > 0.15 ? 2.4 : 0.9 + Math.sin(t * 6 - i) * 0.3
+    })
 
     // Interlocking exterior gears counter-rotate against LeftDoor gears (half-tooth phase offset!)
     this.gearTop.rotation.z = -state.hatch.gearAngle + Math.PI / 12

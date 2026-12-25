@@ -525,6 +525,61 @@ export class SoundEngine {
         this.vibrate([36, 16, 22])
         break
       }
+      case 'HYPERDRIVE': {
+        if (event.engaged) {
+          // Iconic SF hyperspace turbine spool-up + deep sub-bass punch + crystalline shimmer!
+          this.tone(85, 620, 0.72, 'sawtooth', 0.16)
+          this.tone(170, 1240, 0.68, 'triangle', 0.1, 0.05)
+          this.noise(0.85, 'bandpass', 600, 3400, 1.6, 0.28, 0.04)
+          this.tone(110, 32, 0.45, 'sawtooth', 0.26, 0.52)
+          this.vibrate([30, 20, 45, 20, 110])
+        } else {
+          this.tone(520, 90, 0.55, 'sawtooth', 0.14)
+          this.noise(0.45, 'lowpass', 1800, 240, 1.5, 0.24)
+          this.vibrate([45, 20, 30])
+        }
+        break
+      }
+      case 'OVERHEAD_KNOB': {
+        this.noise(0.015, 'bandpass', 3200, 1800, 6, 0.18)
+        this.tone(420 + event.value * 360, 320 + event.value * 280, 0.025, 'triangle', 0.065)
+        this.vibrate(8)
+        break
+      }
+      case 'AUX_BUTTON': {
+        const pitch = 520 + (event.index % 7) * 85
+        this.tone(pitch, event.value ? pitch * 1.18 : pitch * 0.85, 0.045, 'sine', 0.09)
+        this.noise(0.018, 'bandpass', 2800, 1400, 5, 0.14)
+        this.vibrate(12)
+        break
+      }
+      case 'POWER_DIST': {
+        this.tone(260 + event.value * 320, 280 + event.value * 320, 0.03, 'triangle', 0.055)
+        break
+      }
+      case 'WEAPON_TOGGLE': {
+        this.noise(0.032, 'bandpass', 2400, 1100, 4.2, 0.22)
+        this.tone(event.value ? 560 : 310, event.value ? 840 : 190, 0.05, 'square', 0.07)
+        this.vibrate(16)
+        break
+      }
+      case 'CANNON_FIRE': {
+        // Punchy SF twin turbo-laser / ion / torpedo blast!
+        if (event.mode === 'torp') {
+          this.tone(240, 48, 0.32, 'sawtooth', 0.26)
+          this.noise(0.36, 'lowpass', 1600, 180, 1.2, 0.42)
+        } else if (event.mode === 'ion') {
+          this.tone(1680, 240, 0.24, 'sine', 0.18)
+          this.tone(1120, 160, 0.24, 'sawtooth', 0.14, 0.02)
+          this.noise(0.18, 'highpass', 1800, 3600, 2.2, 0.22)
+        } else {
+          this.tone(1320, 190, 0.18, 'sawtooth', 0.2)
+          this.tone(880, 130, 0.18, 'square', 0.11, 0.025)
+          this.noise(0.14, 'bandpass', 2400, 520, 1.8, 0.28)
+        }
+        this.vibrate([45, 16, 35])
+        break
+      }
     }
   }
 

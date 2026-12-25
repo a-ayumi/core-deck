@@ -114,10 +114,15 @@ export class CockpitScene {
   private slashBeamMesh!: THREE.Mesh
   private slashBeamMat!: THREE.MeshBasicMaterial
 
-  // 5-Face Cockpit: Overhead Ceiling (Toggles + Twist-Pull Limiter) & Footwell Floor (Interactive Pedals)
+  // 5-Face Cockpit: Overhead Ceiling (Toggles + Twist-Pull Limiter + Hyperdrive + Knobs + Aux Buttons) & Footwell Floor
   private overheadPivot!: THREE.Group
   private overheadTogglePivots: THREE.Group[] = []
   private overheadLeds: THREE.MeshStandardMaterial[] = []
+  private overheadKnobGroups: THREE.Group[] = []
+  private overheadAuxMats: THREE.MeshStandardMaterial[] = []
+  private overheadAuxMeshes: THREE.Mesh[] = []
+  private hyperdriveLeverGroup!: THREE.Group
+  private hyperdriveLedMat!: THREE.MeshStandardMaterial
   private limiterRodGroup!: THREE.Group
   private limiterRingMat!: THREE.MeshStandardMaterial
   private limiterCoreMat!: THREE.MeshStandardMaterial
@@ -125,6 +130,10 @@ export class CockpitScene {
   private footwellPivot!: THREE.Group
   private pedalL!: THREE.Group
   private pedalR!: THREE.Group
+
+  // Star Wars Hyperspace Starfield & Twin Turbo-Laser Bolts
+  private starMeshes: THREE.Mesh[] = []
+  private laserBolts: Array<{ mesh: THREE.Mesh; velZ: number; life: number }> = []
 
   // Hydraulic door pistons bridging console pillars to swinging doors
   private pistonL!: THREE.Mesh
@@ -406,18 +415,45 @@ export class CockpitScene {
     hangar.add(this.targetDronePivot)
 
     const backWall = new THREE.Mesh(
-      new THREE.PlaneGeometry(32, 11),
-      new THREE.MeshStandardMaterial({ color: 0x0f1620, roughness: 0.85, metalness: 0.3 }),
+      new THREE.PlaneGeometry(34, 14),
+      new THREE.MeshBasicMaterial({ color: 0x03060c }),
     )
-    backWall.position.set(0, 1.5, -14.5)
+    backWall.position.set(0, 1.5, -24.5)
     hangar.add(backWall)
+
+    // Star Wars 3D Hyperspace Starfield (stretches into glowing warp streaks when Hyperdrive engages!)
+    const starGeo = new THREE.BoxGeometry(0.055, 0.055, 0.42)
+    for (let i = 0; i < 84; i++) {
+      const col = i % 5 === 0 ? 0x8be9ff : i % 7 === 0 ? 0xffdf99 : 0xeef6ff
+      const star = new THREE.Mesh(starGeo, new THREE.MeshBasicMaterial({ color: col }))
+      star.position.set(
+        (Math.random() - 0.5) * 20,
+        -0.8 + Math.random() * 7.8,
+        -5.5 - Math.random() * 17.5,
+      )
+      hangar.add(star)
+      this.starMeshes.push(star)
+    }
+
+    // Twin Starfighter Turbo-Laser Bolt Pool
+    const boltGeo = new THREE.CylinderGeometry(0.075, 0.075, 2.4, 8)
+    boltGeo.rotateX(Math.PI / 2)
+    for (let i = 0; i < 8; i++) {
+      const mesh = new THREE.Mesh(
+        boltGeo,
+        new THREE.MeshBasicMaterial({ color: 0x39f27a }),
+      )
+      mesh.visible = false
+      hangar.add(mesh)
+      this.laserBolts.push({ mesh, velZ: -38, life: 0 })
+    }
 
     this.scene.add(hangar)
   }
 
   private buildCenterFrame(): void {
-    const frameMat = this.makeMetalMat(0x2c333c, 0.56, 0.66)
-    const trimMat = this.makeMetalMat(0x4a5564, 0.38, 0.82)
+    const frameMat = this.makeMetalMat(0x2c333c, 0.72, 0.46)
+    const trimMat = this.makeMetalMat(0x4a5564, 0.62, 0.58)
 
     const mainChassis = new THREE.Mesh(new THREE.BoxGeometry(4.36, 5.45, 0.96), frameMat)
     mainChassis.position.set(0, -1.32, -0.58)
@@ -428,22 +464,42 @@ export class CockpitScene {
     for (const dy of dividersY) {
       const bar = new THREE.Mesh(new THREE.BoxGeometry(4.42, 0.12, 0.3), trimMat)
       bar.position.set(0, dy, -0.02)
+      addPanelEdges(bar, 0x06090e, 0.8)
       this.scene.add(bar)
     }
 
     // Thick left/right structural armored hinge pillars
     const pillarL = new THREE.Mesh(new THREE.BoxGeometry(0.32, 8.2, 1.25), trimMat)
     pillarL.position.set(-2.22, 0.04, 0.16)
+    addPanelEdges(pillarL, 0x06090e, 0.85)
     this.scene.add(pillarL)
 
     const pillarR = new THREE.Mesh(new THREE.BoxGeometry(0.32, 8.2, 1.25), trimMat)
     pillarR.position.set(2.22, 0.04, 0.16)
+    addPanelEdges(pillarR, 0x06090e, 0.85)
     this.scene.add(pillarR)
 
     // Top overhead canopy arch
     const topArch = new THREE.Mesh(new THREE.BoxGeometry(4.78, 0.48, 1.35), trimMat)
     topArch.position.set(0, 3.92, 0.16)
+    addPanelEdges(topArch, 0x06090e, 0.85)
     this.scene.add(topArch)
+
+    // Star Wars style radial armored canopy struts framing the viewport (gives deep fighter/freighter cockpit feel!)
+    const strutMat = this.makeMetalMat(0x3a4554, 0.68, 0.56)
+    const struts: Array<[number, number, number, number, number]> = [
+      [-1.58, 3.38, -0.14, 1.48, -0.78], // upper-left diagonal brace
+      [1.58, 3.38, -0.14, 1.48, 0.78],   // upper-right diagonal brace
+      [-1.68, 1.78, -0.14, 1.15, 0.68],  // lower-left diagonal brace
+      [1.68, 1.78, -0.14, 1.15, -0.68],  // lower-right diagonal brace
+    ]
+    for (const [sx, sy, sz, len, rotZ] of struts) {
+      const strut = new THREE.Mesh(new THREE.BoxGeometry(0.16, len, 0.24), strutMat)
+      strut.position.set(sx, sy, sz)
+      strut.rotation.z = rotZ
+      addPanelEdges(strut, 0x06090e, 0.85)
+      this.scene.add(strut)
+    }
 
     // Canopy glass & wide 768×256 holographic HUD
     const canopyGlass = new THREE.Mesh(
@@ -984,16 +1040,16 @@ export class CockpitScene {
     const armorMat = this.makeMetalMat(0x36404c, 0.76, 0.42)
     const beamMat = this.makeMetalMat(0x4b5766, 0.64, 0.56)
 
-    // Main angled overhead ceiling slab
-    const roof = new THREE.Mesh(new THREE.BoxGeometry(4.56, 0.22, 3.1), armorMat)
-    roof.position.set(0, 0.14, 1.55)
+    // Main deep angled overhead ceiling slab arching right over pilot's head!
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(4.56, 0.22, 4.45), armorMat)
+    roof.position.set(0, 0.14, 2.22)
     addPanelEdges(roof, 0x06090e, 0.85)
     this.overheadPivot.add(roof)
 
-    // Twin Gundam/GitS structural roll-cage side beams framing the ceiling
+    // Twin Star Wars / Gundam structural roll-cage side beams framing the ceiling
     for (const sx of [-2.12, 2.12]) {
-      const sideBeam = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.34, 3.32), beamMat)
-      sideBeam.position.set(sx, -0.04, 1.62)
+      const sideBeam = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.34, 4.6), beamMat)
+      sideBeam.position.set(sx, -0.04, 2.26)
       addPanelEdges(sideBeam, 0x06090e, 0.85)
       this.overheadPivot.add(sideBeam)
 
@@ -1005,18 +1061,18 @@ export class CockpitScene {
       this.overheadPivot.add(gusset)
     }
 
-    // Overhead central instrument pod (facing downward toward seated pilot)
+    // Bay 1 (Forward Overhead): 4 Guarded Toggles + Twist-Pull Bayonet Limiter Rod
     const pod = new THREE.Group()
-    pod.position.set(0, -0.02, 1.65)
+    pod.position.set(0, -0.02, 1.48)
     pod.rotation.x = Math.PI / 2
 
-    pod.add(makeBezelBox(3.56, 2.26, 0.16, 0x1e252e, 0x526070, this.metalTex, true))
+    pod.add(makeBezelBox(3.56, 2.22, 0.16, 0x1e252e, 0x526070, this.metalTex, true))
 
     const hdr = makePlate('OVERHEAD // AUX SWITCHES & LIMITER', 2.86, 0.24, '#38e8ff', '#0e161d')
-    hdr.position.set(0, 0.92, 0.11)
+    hdr.position.set(0, 0.9, 0.11)
     pod.add(hdr)
 
-    // Left half of Overhead Pod: 4 interactive guarded overhead toggle switches (O2 / PSI / RAD / ECM)
+    // Left half: 4 interactive guarded overhead toggle switches (O2 / PSI / RAD / ECM)
     const labels = ['O2', 'PSI', 'RAD', 'ECM']
     labels.forEach((lbl, idx) => {
       const sw = makeDetailedToggle(lbl, this.metalTex)
@@ -1028,8 +1084,8 @@ export class CockpitScene {
       pod.add(sw.group)
     })
 
-    // Right half of Overhead Pod: Centerpiece "回して引き抜く" Bayonet Safety Limiter Rod!
-    const limFrame = makeBezelBox(1.42, 1.48, 0.14, 0x261d1f, 0x7c4844, this.metalTex, true)
+    // Right half: Centerpiece "回して引き抜く" Bayonet Safety Limiter Rod!
+    const limFrame = makeBezelBox(1.42, 1.44, 0.14, 0x261d1f, 0x7c4844, this.metalTex, true)
     limFrame.position.set(0.94, 0.02, 0.06)
     pod.add(limFrame)
 
@@ -1043,22 +1099,122 @@ export class CockpitScene {
     pod.add(limBuilt.group)
 
     const limLbl = makePlate('TWIST -> PULL', 1.18, 0.19, '#ffcf5c', '#1e1312')
-    limLbl.position.set(0.94, -0.58, 0.145)
+    limLbl.position.set(0.94, -0.56, 0.145)
     pod.add(limLbl)
 
-    // Lower-left intake louver & tactical stencil
     const ventL = makeVentLouver(1.62, 0.36, 4)
     ventL.position.set(-0.74, -0.62, 0.09)
     pod.add(ventL)
 
     const ejectTag = makeStencilDecal('SAFETY LIMITER // TWIST 180 THEN PULL', 2.48, 0.19, '#ff7b54')
-    ejectTag.position.set(0, -0.96, 0.11)
+    ejectTag.position.set(0, -0.94, 0.11)
     pod.add(ejectTag)
 
-    addScrewRow(pod, -1.6, 1.04, 1.6, 1.04, 0.105, 8, 0.025)
-    addScrewRow(pod, -1.6, -1.04, 1.6, -1.04, 0.105, 8, 0.025)
+    addScrewRow(pod, -1.6, 1.02, 1.6, 1.02, 0.105, 8, 0.025)
+    addScrewRow(pod, -1.6, -1.02, 1.6, -1.02, 0.105, 8, 0.025)
 
-    // Ceiling wiring looms & copper coolant pipe flanking the pod
+    // Bay 2 (Pilot-Brow Overhead): Star Wars 6-Button Bank + 3 Rotary Knobs + Dual HYPERDRIVE Lever!
+    const browPod = new THREE.Group()
+    browPod.position.set(0, -0.02, 3.42)
+    browPod.rotation.x = Math.PI / 2
+
+    browPod.add(makeBezelBox(3.56, 1.48, 0.16, 0x1b222c, 0x526070, this.metalTex, true))
+    const browHdr = makePlate('HYPERDRIVE // NAV & SHIELD BUS', 2.86, 0.22, '#ffd166', '#16130d')
+    browHdr.position.set(0, 0.56, 0.11)
+    browPod.add(browHdr)
+
+    // Left: 6 Star Wars Backlit Push-Buttons (2 rows x 3 cols, aux-btn:0..5)
+    const auxCols = [0xff444f, 0xffcf5c, 0xf2f7fc, 0x38e8ff, 0x39f27a, 0xff8c2b]
+    for (let i = 0; i < 6; i++) {
+      const col = i % 3
+      const row = Math.floor(i / 3)
+      const bx = -1.44 + col * 0.36
+      const by = 0.12 - row * 0.36
+      const m = new THREE.MeshStandardMaterial({
+        color: 0x202832,
+        emissive: auxCols[i],
+        emissiveIntensity: 0.2,
+        roughness: 0.24,
+        metalness: 0.2,
+      })
+      this.overheadAuxMats.push(m)
+      const btn = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.26, 0.13), m)
+      btn.position.set(bx, by, 0.11)
+      addPanelEdges(btn, 0x06090e, 0.7)
+      browPod.add(btn)
+      this.overheadAuxMeshes.push(btn)
+      this.addHitBox(browPod, `aux-btn:${i}`, 0.34, 0.34, 0.45, bx, by, 0.18)
+    }
+
+    // Center: 3 Knurled Rotary Knobs (SHD / NAV / COM, overhead-knob:0..2)
+    const kLabels = ['SHD', 'NAV', 'COM']
+    const knobMat = new THREE.MeshStandardMaterial({ color: 0x526070, roughness: 0.34, metalness: 0.84 })
+    kLabels.forEach((lbl, idx) => {
+      const kx = -0.26 + idx * 0.44
+      const kGrp = new THREE.Group()
+      kGrp.position.set(kx, 0.04, 0.12)
+      const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.17, 0.16, 16), knobMat)
+      cyl.rotation.x = Math.PI / 2
+      kGrp.add(cyl)
+      const ptr = new THREE.Mesh(
+        new THREE.BoxGeometry(0.04, 0.13, 0.05),
+        new THREE.MeshStandardMaterial({ color: 0x38e8ff, emissive: 0x22e5ff, emissiveIntensity: 1.2 }),
+      )
+      ptr.position.set(0, 0.07, 0.09)
+      kGrp.add(ptr)
+      browPod.add(kGrp)
+      this.overheadKnobGroups.push(kGrp)
+
+      const kTag = makePlate(lbl, 0.34, 0.16, '#38e8ff', '#0e161d')
+      kTag.position.set(kx, -0.34, 0.1)
+      browPod.add(kTag)
+      this.addHitBox(browPod, `overhead-knob:${idx}`, 0.42, 0.72, 0.52, kx, -0.06, 0.2)
+    })
+
+    // Right: Iconic Star Wars Dual HYPERDRIVE Slide Lever!
+    const hdTrack = new THREE.Mesh(
+      new THREE.BoxGeometry(0.56, 0.88, 0.1),
+      new THREE.MeshStandardMaterial({ color: 0x0b0f14, roughness: 0.85 }),
+    )
+    hdTrack.position.set(1.26, -0.02, 0.08)
+    browPod.add(hdTrack)
+
+    this.hyperdriveLedMat = new THREE.MeshStandardMaterial({
+      color: 0x18303c,
+      emissive: 0x38e8ff,
+      emissiveIntensity: 0.5,
+    })
+    this.hyperdriveLeverGroup = new THREE.Group()
+    this.hyperdriveLeverGroup.position.set(1.26, -0.28, 0.18)
+    for (const sx of [-0.14, 0.14]) {
+      const stalk = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.032, 0.036, 0.26, 10),
+        new THREE.MeshStandardMaterial({ color: 0xd0dce8, roughness: 0.22, metalness: 0.94 }),
+      )
+      stalk.rotation.x = Math.PI / 2
+      stalk.position.set(sx, 0, 0.04)
+      this.hyperdriveLeverGroup.add(stalk)
+    }
+    const hdBar = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.075, 0.075, 0.52, 14),
+      new THREE.MeshStandardMaterial({ color: 0x263240, roughness: 0.35, metalness: 0.78 }),
+    )
+    hdBar.rotation.z = Math.PI / 2
+    hdBar.position.z = 0.16
+    this.hyperdriveLeverGroup.add(hdBar)
+    const hdGlow = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.05, 0.04), this.hyperdriveLedMat)
+    hdGlow.position.z = 0.24
+    this.hyperdriveLeverGroup.add(hdGlow)
+    browPod.add(this.hyperdriveLeverGroup)
+
+    const hdLbl = makePlate('HYPERDRIVE', 0.78, 0.18, '#38e8ff', '#0b1822')
+    hdLbl.position.set(1.26, -0.56, 0.11)
+    browPod.add(hdLbl)
+    this.addHitBox(browPod, 'hyperdrive', 0.86, 1.18, 0.72, 1.26, -0.06, 0.25)
+
+    this.overheadPivot.add(browPod)
+
+    // Ceiling wiring looms & copper coolant pipe flanking both pods
     pod.add(
       makeWireBundle(
         [
@@ -1331,6 +1487,27 @@ export class CockpitScene {
       case 'PEDAL_PRESS':
         this.shakeIntensity = Math.max(this.shakeIntensity, 0.08)
         break
+      case 'HYPERDRIVE':
+        this.shakeIntensity = Math.max(this.shakeIntensity, event.engaged ? 0.22 : 0.1)
+        break
+      case 'CANNON_FIRE': {
+        this.droneRecoil = Math.max(this.droneRecoil, 0.85)
+        this.shakeIntensity = Math.max(this.shakeIntensity, 0.14)
+        const boltHex = event.mode === 'torp' ? 0xff4d30 : event.mode === 'ion' ? 0x22e5ff : 0x39f27a
+        let fired = 0
+        for (const b of this.laserBolts) {
+          if (b.life > 0) continue
+          b.mesh.visible = true
+          ;(b.mesh.material as THREE.MeshBasicMaterial).color.setHex(boltHex)
+          const side = fired === 0 ? -1.45 : 1.45
+          b.mesh.position.set(side, 0.2, -1.8)
+          b.velZ = event.mode === 'torp' ? -24 : -46
+          b.life = 0.75
+          fired++
+          if (fired >= 2) break
+        }
+        break
+      }
     }
     this.rightDoor.handleEvent(event)
   }
@@ -1342,19 +1519,19 @@ export class CockpitScene {
     const deployP = heavyDoorEase(hatchProgress)
 
     if (this.isWideLayout) {
-      // Desktop widescreen: compact close-up when sealed, immersive 5-face wrap-around when open
-      const needWidth = THREE.MathUtils.lerp(4.65, 9.6, deployP)
-      const needHeight = THREE.MathUtils.lerp(8.5, 9.35, deployP)
+      // Desktop widescreen: seated INSIDE the Star Wars wrap-around 5-face cockpit!
+      const needWidth = THREE.MathUtils.lerp(4.65, 10.6, deployP)
+      const needHeight = THREE.MathUtils.lerp(8.5, 8.9, deployP)
       const dist = Math.max(needHeight / (2 * tanHalf), needWidth / (2 * tanHalf * aspect))
       if (deployP > 0.35 && this.activeDeck === 'up') {
-        this.goalCamPos.set(0, -0.45, dist * 0.86)
-        this.goalCamTarget.set(0, 3.65, 1.85)
+        this.goalCamPos.set(0, -0.55, dist * 0.76)
+        this.goalCamTarget.set(0, 3.85, 2.35)
       } else if (deployP > 0.35 && this.activeDeck === 'down') {
-        this.goalCamPos.set(0, 0.55, dist * 0.86)
+        this.goalCamPos.set(0, 0.65, dist * 0.78)
         this.goalCamTarget.set(0, -3.55, 1.75)
       } else {
-        this.goalCamPos.set(0, 0.14, dist + THREE.MathUtils.lerp(0.85, 1.25, deployP))
-        this.goalCamTarget.set(0, 0.04, THREE.MathUtils.lerp(0.85, 0.45, deployP))
+        this.goalCamPos.set(0, 0.12, dist * THREE.MathUtils.lerp(1.06, 0.86, deployP) + 0.45)
+        this.goalCamTarget.set(0, 0.04, THREE.MathUtils.lerp(0.85, 0.2, deployP))
       }
     } else if (hatchProgress < 0.3) {
       // Mobile portrait sealed compact view: frame Passcode + Retina + Sigil + Gears clearly
@@ -1362,28 +1539,28 @@ export class CockpitScene {
       this.goalCamPos.set(0, 0.1, dist + 0.7)
       this.goalCamTarget.set(0, 0.02, 0.85)
     } else if (this.activeDeck === 'left') {
-      // Seated center head-turn LEFT toward wide-open LeftDoor (-144°)
-      const seatZ = Math.max(8.6 / (2 * tanHalf), 3.75 / (2 * tanHalf * aspect)) + 0.55
-      this.goalCamPos.set(0.35, 0.1, seatZ)
-      this.goalCamTarget.set(-3.1, -0.02, 1.38)
+      // Seated INSIDE cockpit center, turning head LEFT to see LeftDoor + angled Star Wars Port Extension Wing!
+      const seatZ = Math.max(7.9 / (2 * tanHalf), 3.65 / (2 * tanHalf * aspect)) * 0.86 + 0.5
+      this.goalCamPos.set(0.45, 0.08, seatZ)
+      this.goalCamTarget.set(-3.35, -0.02, 2.25)
     } else if (this.activeDeck === 'right') {
-      // Seated center head-turn RIGHT toward wide-open RightDoor (+144°)
-      const seatZ = Math.max(8.6 / (2 * tanHalf), 3.75 / (2 * tanHalf * aspect)) + 0.55
-      this.goalCamPos.set(-0.35, 0.1, seatZ)
-      this.goalCamTarget.set(3.1, -0.02, 1.38)
+      // Seated INSIDE cockpit center, turning head RIGHT to see RightDoor + angled Star Wars Stbd Extension Wing!
+      const seatZ = Math.max(7.9 / (2 * tanHalf), 3.65 / (2 * tanHalf * aspect)) * 0.86 + 0.5
+      this.goalCamPos.set(-0.45, 0.08, seatZ)
+      this.goalCamTarget.set(3.35, -0.02, 2.25)
     } else if (this.activeDeck === 'up') {
-      // Seated center head-tilt UP toward angled Overhead Ceiling Canopy & Visor
-      const seatZ = Math.max(8.4 / (2 * tanHalf), 4.6 / (2 * tanHalf * aspect)) + 0.1
-      this.goalCamPos.set(0, -1.05, seatZ * 0.88)
-      this.goalCamTarget.set(0, 3.65, 1.45)
+      // Seated INSIDE cockpit center, tilting head UP toward deep Overhead Canopy (Hyperdrive + Knobs + Limiter + Toggles)
+      const seatZ = Math.max(7.8 / (2 * tanHalf), 4.35 / (2 * tanHalf * aspect)) * 0.84 + 0.35
+      this.goalCamPos.set(0, -1.15, seatZ)
+      this.goalCamTarget.set(0, 3.8, 2.25)
     } else if (this.activeDeck === 'down') {
-      // Seated center head-tilt DOWN toward Lower Deck Throttles & Footwell Pedals
-      const seatZ = Math.max(8.4 / (2 * tanHalf), 4.6 / (2 * tanHalf * aspect)) + 0.1
-      this.goalCamPos.set(0, 0.95, seatZ * 0.9)
+      // Seated INSIDE cockpit center, tilting head DOWN toward Lower Deck Throttles & Footwell Pedals
+      const seatZ = Math.max(7.8 / (2 * tanHalf), 4.35 / (2 * tanHalf * aspect)) * 0.86 + 0.35
+      this.goalCamPos.set(0, 0.95, seatZ)
       this.goalCamTarget.set(0, -3.55, 1.65)
     } else {
-      // Seated center straight ahead
-      const seatZ = Math.max(8.8 / (2 * tanHalf), 4.85 / (2 * tanHalf * aspect)) + 0.55
+      // Seated INSIDE cockpit center straight ahead (surrounded by all 5 faces!)
+      const seatZ = Math.max(8.2 / (2 * tanHalf), 4.55 / (2 * tanHalf * aspect)) * 0.88 + 0.4
       this.goalCamPos.set(0, 0.12, seatZ)
       this.goalCamTarget.set(0, 0.04, 0)
     }
@@ -1422,7 +1599,7 @@ export class CockpitScene {
 
     this.camera.aspect = aspect
     this.isWideLayout = aspect >= 1.05
-    this.camera.fov = this.isWideLayout ? 50 : 52
+    this.camera.fov = this.isWideLayout ? 56 : 58
 
     this.computeCameraGoal(this.lastHatchProgress)
     this.curCamPos.copy(this.goalCamPos)
@@ -1441,13 +1618,13 @@ export class CockpitScene {
     this.lastHatchProgress = state.hatch.progress
     const deployP = heavyDoorEase(state.hatch.progress)
 
-    // Update wide-opening left & right armored doors
+    // Update wide-opening left & right armored doors + wrap-around extension wings
     this.leftDoor.update(dt, state)
     this.rightDoor.update(dt, state)
 
     // Deploy 5-Face Overhead Canopy (angled downward toward pilot) & Footwell Floor Deck
     this.overheadPivot.visible = state.hatch.progress > 0.24
-    this.overheadPivot.rotation.x = THREE.MathUtils.lerp(-1.25, -0.34, deployP)
+    this.overheadPivot.rotation.x = THREE.MathUtils.lerp(-1.25, -0.26, deployP)
 
     this.footwellPivot.visible = state.hatch.progress > 0.24
     this.footwellPivot.rotation.x = THREE.MathUtils.lerp(1.25, -0.06, deployP)
@@ -1460,6 +1637,40 @@ export class CockpitScene {
         (targetRot - this.overheadTogglePivots[i].rotation.x) * Math.min(1, dt * 16)
       this.overheadLeds[i].emissive.setHex(on ? 0x39f27a : 0x38e8ff)
       this.overheadLeds[i].emissiveIntensity = state.powerState === 'DARK' ? 0.06 : on ? 1.85 : 0.14
+    }
+
+    // Overhead Bay 2: 6 backlit Star Wars aux buttons (indices 0..5), 3 rotary knobs, and Dual HYPERDRIVE lever
+    const isDarkOh = state.powerState === 'DARK'
+    for (let i = 0; i < this.overheadAuxMats.length; i++) {
+      const active = state.auxButtons[i]
+      this.overheadAuxMats[i].emissiveIntensity = isDarkOh ? 0.06 : active ? 1.75 : 0.18
+      this.overheadAuxMeshes[i].position.z = active ? 0.085 : 0.115
+    }
+    for (let i = 0; i < this.overheadKnobGroups.length; i++) {
+      this.overheadKnobGroups[i].rotation.z = -state.overheadKnobs[i] * Math.PI * 2
+    }
+    const hdTargetY = -0.28 + state.hyperdrive.lever * 0.52
+    this.hyperdriveLeverGroup.position.y += (hdTargetY - this.hyperdriveLeverGroup.position.y) * Math.min(1, dt * 12)
+    this.hyperdriveLedMat.emissive.setHex(state.hyperdrive.engaged ? 0x7affff : 0x38e8ff)
+    this.hyperdriveLedMat.emissiveIntensity = state.hyperdrive.engaged ? 2.4 + Math.sin(t * 14) * 0.5 : 0.65
+
+    // Star Wars Hyperspace Starfield stretching & movement
+    const warp = state.hyperdrive.warpStretch
+    const starSpeed = 0.6 + warp * 36.0
+    for (const st of this.starMeshes) {
+      st.position.z += starSpeed * dt
+      st.scale.z = 1 + warp * 24
+      if (st.position.z > -4.2) {
+        st.position.z = -23.0 - Math.random() * 2.0
+      }
+    }
+
+    // Twin Turbo-Laser bolts flying into deep space
+    for (const b of this.laserBolts) {
+      if (b.life <= 0) continue
+      b.life -= dt
+      b.mesh.position.z += b.velZ * dt
+      if (b.life <= 0) b.mesh.visible = false
     }
 
     // Centerpiece "回して引き抜く" Bayonet Safety Limiter Rod animation

@@ -154,6 +154,11 @@ export class CockpitInteraction {
     else if (controlId === 'pressure') initialVal = s.pressure.value
     else if (controlId === 'sword') initialVal = s.sword.depth
     else if (controlId === 'limiter') initialVal = s.limiter.pull
+    else if (controlId === 'hyperdrive') initialVal = s.hyperdrive.lever
+    else if (controlId.startsWith('power-dist:')) {
+      const idx = Number(controlId.split(':')[1])
+      initialVal = s.powerDist[idx] ?? 0.5
+    }
 
     const swipedToggles = new Set<number>()
     if (controlId.startsWith('toggle:')) {
@@ -163,6 +168,14 @@ export class CockpitInteraction {
     } else if (controlId.startsWith('overhead-toggle:')) {
       const idx = Number(controlId.split(':')[1])
       this.engine.flipOverheadToggle(idx)
+    } else if (controlId.startsWith('aux-btn:')) {
+      const idx = Number(controlId.split(':')[1])
+      this.engine.pressAuxButton(idx)
+    } else if (controlId.startsWith('weapon-toggle:')) {
+      const idx = Number(controlId.split(':')[1])
+      this.engine.flipWeaponToggle(idx)
+    } else if (controlId === 'cannon-fire') {
+      this.engine.fireCannon()
     } else if (controlId === 'pedal:L') {
       this.engine.pressPedal('L')
     } else if (controlId === 'pedal:R') {
@@ -241,6 +254,16 @@ export class CockpitInteraction {
         const pullDelta = (e.clientY - p.startY) / 95
         this.engine.pullLimiter(p.initialVal + pullDelta)
       }
+    } else if (p.controlId === 'hyperdrive') {
+      const delta = -(e.clientY - p.startY) / 85
+      this.engine.setHyperdriveLever(p.initialVal + delta)
+    } else if (p.controlId.startsWith('overhead-knob:')) {
+      const idx = Number(p.controlId.split(':')[1])
+      this.engine.rotateOverheadKnob(idx, (dx - dy * 0.5) * 0.006)
+    } else if (p.controlId.startsWith('power-dist:')) {
+      const idx = Number(p.controlId.split(':')[1])
+      const delta = -(e.clientY - p.startY) / 88
+      this.engine.setPowerDist(idx, p.initialVal + delta)
     } else if (p.controlId === 'throttle:L') {
       const delta = -(e.clientY - p.startY) / 90
       this.engine.setThrottle(p.initialVal + delta, s.throttleR)
@@ -312,6 +335,21 @@ export class CockpitInteraction {
 
     if (p.controlId === 'limiter' && isTap) {
       this.engine.interactLimiter()
+      return
+    }
+    if (p.controlId === 'hyperdrive' && isTap) {
+      this.engine.toggleHyperdrive()
+      return
+    }
+    if (p.controlId.startsWith('overhead-knob:') && isTap) {
+      const idx = Number(p.controlId.split(':')[1])
+      this.engine.rotateOverheadKnob(idx, 0.15)
+      return
+    }
+    if (p.controlId.startsWith('power-dist:') && isTap) {
+      const idx = Number(p.controlId.split(':')[1])
+      const curVal = this.engine.getState().powerDist[idx] ?? 0.5
+      this.engine.setPowerDist(idx, curVal > 0.75 ? 0.25 : curVal + 0.3)
       return
     }
 

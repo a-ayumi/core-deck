@@ -258,7 +258,7 @@ def main():
             assert s_eject["revolver"]["chambers"].count("spent") == 0, "expected spent shells ejected"
             assert s_eject["sword"]["locked"] is False, "expected sword drawn"
 
-            # 7. Desktop 1280x800: 3-Wing Clamshell OPEN panoramic view!
+            # 7. Desktop 1280x800: Star Wars 5-face surrounded cockpit OPEN with Hyperdrive Warp + Turbo-Laser!
             page.evaluate("""() => {
                 const d = window.__coreDeck;
                 d.coldStartSequence('vulcan');
@@ -267,10 +267,12 @@ def main():
                 d.setRevolverOpen(false);
                 d.setHatchOpen(true, true);
                 d.setDeck('center', true);
+                d.toggleHyperdrive();
+                d.fireCannon();
             }""")
             page.set_viewport_size({"width": 1280, "height": 800})
-            page.evaluate("() => window.__coreDeck.step(0.05, 18)")
-            page.wait_for_timeout(200)
+            page.evaluate("() => window.__coreDeck.step(0.04, 10)")
+            page.wait_for_timeout(160)
             page.screenshot(path=str(out_dir / "07_desktop_clamshell_open.png"))
 
             # 8. Desktop 1280x800: Sealed 3-step Auth exterior view

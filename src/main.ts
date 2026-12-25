@@ -66,6 +66,10 @@ function eventLabel(ev: CockpitEvent): string | null {
       return 'SAFETY LIMITER RE-LOCKED'
     case 'PEDAL_PRESS':
       return `RUDDER BOOST (${ev.side})`
+    case 'HYPERDRIVE':
+      return ev.engaged ? 'HYPERDRIVE ENGAGED // JUMP!' : 'SUBLIGHT CRUISE'
+    case 'CANNON_FIRE':
+      return `${ev.mode.toUpperCase()} CANNON FIRED!`
     case 'HATCH_OPEN':
       return 'GEARS DISENGAGED // COCKPIT DEPLOYED'
     case 'HATCH_CLOSE':
@@ -366,6 +370,9 @@ declare global {
       interactLimiter: () => void
       flipOverheadToggle: (idx: number) => void
       pressPedal: (side: 'L' | 'R') => void
+      toggleHyperdrive: () => void
+      pressAuxButton: (idx: number) => void
+      fireCannon: () => void
       shutdown: (repairGlass?: boolean) => void
     }
   }
@@ -474,5 +481,8 @@ window.__coreDeck = {
   interactLimiter: () => engine.interactLimiter(),
   flipOverheadToggle: (idx: number) => engine.flipOverheadToggle(idx),
   pressPedal: (side: 'L' | 'R') => engine.pressPedal(side),
+  toggleHyperdrive: () => engine.toggleHyperdrive(),
+  pressAuxButton: (idx: number) => engine.pressAuxButton(idx),
+  fireCannon: () => engine.fireCannon(),
   shutdown: (repairGlass = false) => engine.shutdown(repairGlass),
 }

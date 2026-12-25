@@ -80,6 +80,13 @@ export class LeftDoor {
   private shiftLights: THREE.MeshStandardMaterial[] = []
   private gearLeds = new Map<GearPosition, THREE.MeshStandardMaterial>()
 
+  // Star Wars Wrap-Around Left Extension Wing (8 backlit aux buttons + 3 power distribution faders)
+  private extPivot = new THREE.Group()
+  private auxBtnMats: THREE.MeshStandardMaterial[] = []
+  private auxBtnMeshes: THREE.Mesh[] = []
+  private powerFaderCarriages: THREE.Group[] = []
+  private powerFaderLedMats: THREE.MeshStandardMaterial[] = []
+
   constructor(
     hitTargets: THREE.Object3D[],
     metalTex: THREE.CanvasTexture,
@@ -103,6 +110,7 @@ export class LeftDoor {
     this.buildTuningAndCrank()
     this.buildGearbox()
     this.buildInteriorClutter()
+    this.buildLeftExtension()
   }
 
   private addHitBox(
@@ -676,10 +684,137 @@ export class LeftDoor {
     this.innerGroup.add(bay)
   }
 
+  private buildLeftExtension(): void {
+    // Angled wrap-around Star Wars port side console attached to outer edge of LeftDoor!
+    this.extPivot.position.set(-1.1, 0, 0.02)
+
+    const panel = new THREE.Group()
+    panel.position.set(-0.88, 0, 0)
+
+    const backSlab = makeBezelBox(1.72, 7.56, 0.16, 0x202731, 0x4e5c6d, this.metalTex, true)
+    panel.add(backSlab)
+
+    // Upper Bay: 8-Button Star Wars Backlit Push-Button Matrix (aux-btn:6..13)
+    const matBay = new THREE.Group()
+    matBay.position.set(0, 2.26, 0.1)
+    matBay.add(makeBezelBox(1.52, 2.48, 0.12, 0x1a2029, 0x4b5a6c, this.metalTex, true))
+    const matHdr = makePlate('AUX MATRIX', 1.24, 0.2, '#38e8ff', '#0d151d')
+    matHdr.position.set(0, 1.04, 0.08)
+    matBay.add(matHdr)
+
+    const btnColors = [0xff444f, 0xffcf5c, 0x38e8ff, 0xf2f7fc, 0xff8c2b, 0x39f27a, 0x38e8ff, 0xff444f]
+    for (let i = 0; i < 8; i++) {
+      const col = i % 2
+      const row = Math.floor(i / 2)
+      const bx = col === 0 ? -0.34 : 0.34
+      const by = 0.62 - row * 0.48
+      const m = new THREE.MeshStandardMaterial({
+        color: 0x202832,
+        emissive: btnColors[i],
+        emissiveIntensity: 0.2,
+        roughness: 0.24,
+        metalness: 0.18,
+      })
+      this.auxBtnMats.push(m)
+      const btn = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.34, 0.14), m)
+      btn.position.set(bx, by, 0.11)
+      addPanelEdges(btn, 0x070a0f, 0.7)
+      matBay.add(btn)
+      this.auxBtnMeshes.push(btn)
+      this.addHitBox(matBay, `aux-btn:${6 + i}`, 0.62, 0.42, 0.44, bx, by, 0.18)
+    }
+    panel.add(matBay)
+
+    // Middle Bay: 3-Channel Starfighter Energy Distribution Vertical Faders (ENG / WPN / SHD)
+    const pwrBay = new THREE.Group()
+    pwrBay.position.set(0, -0.26, 0.1)
+    pwrBay.add(makeBezelBox(1.52, 2.26, 0.12, 0x1c232d, 0x4b5a6c, this.metalTex, true))
+    const pwrHdr = makePlate('POWER DIST', 1.24, 0.2, '#ffd166', '#18140d')
+    pwrHdr.position.set(0, 0.94, 0.08)
+    pwrBay.add(pwrHdr)
+
+    const pLabels = ['ENG', 'WPN', 'SHD']
+    const pCols = [0xffcf5c, 0xff444f, 0x38e8ff]
+    pLabels.forEach((lbl, idx) => {
+      const fx = -0.44 + idx * 0.44
+      const track = new THREE.Mesh(
+        new THREE.BoxGeometry(0.09, 1.24, 0.07),
+        new THREE.MeshStandardMaterial({ color: 0x090c11, roughness: 0.85 }),
+      )
+      track.position.set(fx, 0.06, 0.06)
+      pwrBay.add(track)
+
+      const ledMat = new THREE.MeshStandardMaterial({
+        color: 0x1a2630,
+        emissive: pCols[idx],
+        emissiveIntensity: 1.4,
+      })
+      this.powerFaderLedMats.push(ledMat)
+
+      const carriage = new THREE.Group()
+      carriage.position.set(fx, 0.06, 0.16)
+      const cap = new THREE.Mesh(
+        new THREE.BoxGeometry(0.28, 0.16, 0.16),
+        new THREE.MeshStandardMaterial({ color: 0x9aa6b4, roughness: 0.32, metalness: 0.86 }),
+      )
+      addPanelEdges(cap, 0x06090e, 0.78)
+      carriage.add(cap)
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.045, 0.04), ledMat)
+      strip.position.z = 0.085
+      carriage.add(strip)
+      pwrBay.add(carriage)
+      this.powerFaderCarriages.push(carriage)
+
+      const tag = makePlate(lbl, 0.38, 0.17, '#e6f2ff', '#121820')
+      tag.position.set(fx, -0.78, 0.08)
+      pwrBay.add(tag)
+
+      this.addHitBox(pwrBay, `power-dist:${idx}`, 0.4, 1.48, 0.56, fx, 0.04, 0.2)
+    })
+    panel.add(pwrBay)
+
+    // Lower Bay: Side Flank Louver, Wiring & Stencil
+    const loVent = makeVentLouver(1.32, 0.78, 6)
+    loVent.position.set(0, -2.18, 0.11)
+    panel.add(loVent)
+    const flankTag = makeStencilDecal('PORT FLANK // STARFIGHTER BUS', 1.46, 0.2, '#ffd166')
+    flankTag.position.set(0, -3.12, 0.11)
+    panel.add(flankTag)
+    panel.add(
+      makeWireBundle(
+        [
+          new THREE.Vector3(-0.78, 3.4, 0.1),
+          new THREE.Vector3(-0.78, 0, 0.12),
+          new THREE.Vector3(-0.78, -3.4, 0.1),
+        ],
+        [0xe63946, 0xffd166, 0x38bdf8],
+        0.024,
+      ),
+    )
+
+    this.extPivot.add(panel)
+    this.innerGroup.add(this.extPivot)
+  }
+
   update(dt: number, state: Readonly<CockpitState>): void {
     const p = heavyDoorEase(state.hatch.progress)
-    // Open wide (-144° / -2.52 rad) with slow heavy 2-stage gear-first deploy
-    this.pivot.rotation.y = THREE.MathUtils.lerp(0, -2.52, p)
+    // Open into a 2-segment Star Wars wrap-around cockpit wall (-134° main + +34° inward side flank!)
+    this.pivot.rotation.y = THREE.MathUtils.lerp(0, -2.34, p)
+    this.extPivot.visible = state.hatch.progress > 0.34
+    this.extPivot.rotation.y = THREE.MathUtils.lerp(1.4, 0.62, p)
+
+    // Update 8 backlit tactical push-buttons (indices 6..13) & 3 energy distribution faders
+    const isDarkAux = state.powerState === 'DARK'
+    for (let i = 0; i < 8; i++) {
+      const active = state.auxButtons[6 + i]
+      this.auxBtnMats[i].emissiveIntensity = isDarkAux ? 0.06 : active ? 1.75 : 0.18
+      this.auxBtnMeshes[i].position.z = active ? 0.085 : 0.115
+    }
+    for (let i = 0; i < 3; i++) {
+      const v = state.powerDist[i]
+      this.powerFaderCarriages[i].position.y = -0.48 + v * 1.08
+      this.powerFaderLedMats[i].emissiveIntensity = isDarkAux ? 0.06 : 0.7 + v * 1.4
+    }
 
     // Interlocking exterior gears spin during unlock & deployment
     this.gearTop.rotation.z = state.hatch.gearAngle
