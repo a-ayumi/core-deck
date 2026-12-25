@@ -1,8 +1,17 @@
 import * as THREE from 'three'
 import { CORES, REVOLVER_CHAMBERS } from '../core/constants.ts'
 import type { CockpitEvent, CockpitState } from '../core/types.ts'
+import {
+  addScrewRow,
+  makeGeometricSigil,
+  makeHydraulicPipe,
+  makeSpurGear,
+  makeStencilDecal,
+  makeVentLouver,
+  makeWireBundle,
+} from './greebles.ts'
 import { makeBezelBox, makeDetailedTrigger, makeJeweledLed, makePlate } from './parts.ts'
-import { makeDoorArmorTexture } from './textures.ts'
+import { DynamicDisplay, makeDoorArmorTexture } from './textures.ts'
 
 interface SpentCasing {
   mesh: THREE.Mesh
@@ -20,12 +29,24 @@ function easeInOutCubic(t: number): number {
 export class RightDoor {
   readonly pivot = new THREE.Group()
   readonly innerGroup = new THREE.Group()
-  readonly exteriorHitMesh: THREE.Mesh
 
   private metalTex: THREE.CanvasTexture
   private hazardTex: THREE.CanvasTexture
   private hitTargets: THREE.Object3D[]
   private doorEdgeLed!: THREE.MeshStandardMaterial
+
+  // Exterior gears, retina scanner & geometric sigil
+  private gearTop!: THREE.Group
+  private gearBot!: THREE.Group
+  private gearPinion!: THREE.Group
+  private retinaDisplay = new DynamicDisplay(256, 256, false)
+  private retinaRingGroup!: THREE.Group
+  private retinaLedMat!: THREE.MeshStandardMaterial
+  private sigilGroup!: THREE.Group
+  private sigilGlowMat!: THREE.MeshStandardMaterial
+  private sigilSocketRingMat!: THREE.MeshStandardMaterial
+  private sigilLedMat!: THREE.MeshStandardMaterial
+  private lastRetinaUpdate = 0
 
   // Sword pedestal refs
   private swordGroup!: THREE.Group
@@ -64,7 +85,9 @@ export class RightDoor {
     this.hazardTex = hazardTex
 
     this.pivot.position.set(2.18, 0, 0.82)
-    this.exteriorHitMesh = this.buildDoorSlab()
+    this.buildDoorSlab()
+    this.buildRetinaScanner()
+    this.buildSigilSocket()
 
     this.innerGroup.position.set(-1.09, 0, -0.09)
     this.innerGroup.rotation.y = Math.PI
@@ -72,6 +95,7 @@ export class RightDoor {
 
     this.buildSwordPedestal()
     this.buildRevolverBay()
+    this.buildInteriorClutter()
     this.buildCasingsPool()
   }
 
@@ -105,7 +129,7 @@ export class RightDoor {
     })
   }
 
-  private buildDoorSlab(): THREE.Mesh {
+  private buildDoorSlab(): void {
     const armorTex = makeDoorArmorTexture('R')
     const slabMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
@@ -133,16 +157,228 @@ export class RightDoor {
       this.pivot.add(knuckle)
     }
 
+    // Offset interlocking blast-door teeth along center seam (fit tightly between LeftDoor teeth!)
+    const toothMat = new THREE.MeshStandardMaterial({ color: 0x4b5868, roughness: 0.34, metalness: 0.84 })
+    const hazardMat = new THREE.MeshStandardMaterial({ map: this.hazardTex, roughness: 0.48 })
+    for (const ty of [1.05, -1.05]) {
+      const tooth = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.74, 0.22), toothMat)
+      tooth.position.set(-2.22, ty, 0.06)
+      this.pivot.add(tooth)
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.66, 0.24), hazardMat)
+      cap.position.set(-2.36, ty, 0.07)
+      this.pivot.add(cap)
+    }
+
+    // Large exposed interlocking spur gears on exterior seam (tooth-to-tooth meshing at x=0!)
+    this.gearTop = makeSpurGear(0.52, 12, 0.14, 0x6d7d8f, 0.86)
+    this.gearTop.position.set(-1.61, 2.95, 0.18)
+    this.pivot.add(this.gearTop)
+
+    this.gearBot = makeSpurGear(0.52, 12, 0.14, 0x9b7e48, 0.86)
+    this.gearBot.position.set(-1.61, -2.95, 0.18)
+    this.pivot.add(this.gearBot)
+
+    this.gearPinion = makeSpurGear(0.32, 9, 0.14, 0xd9b355, 0.9)
+    this.gearPinion.position.set(-0.84, -2.52, 0.18)
+    this.pivot.add(this.gearPinion)
+
+    // Exterior hydraulic pipes, screws, and stencils
+    this.pivot.add(
+      makeHydraulicPipe(
+        [
+          new THREE.Vector3(-0.22, 3.6, 0.14),
+          new THREE.Vector3(-0.22, 1.9, 0.14),
+          new THREE.Vector3(-0.42, 1.65, 0.14),
+        ],
+        0.044,
+        0x708294,
+      ),
+    )
+    this.pivot.add(
+      makeWireBundle(
+        [
+          new THREE.Vector3(-0.22, -1.9, 0.13),
+          new THREE.Vector3(-0.22, -2.9, 0.13),
+          new THREE.Vector3(-1.02, -3.25, 0.13),
+        ],
+        [0x22e5ff, 0xffd166, 0xe63946],
+        0.025,
+      ),
+    )
+
+    addScrewRow(this.pivot, -1.88, 3.68, -0.24, 3.68, 0.095, 6, 0.028)
+    addScrewRow(this.pivot, -1.88, -3.68, -0.24, -3.68, 0.095, 6, 0.028)
+
+    const stencilTop = makeStencilDecal('BIOMETRIC // AUTH 02', 1.44, 0.24, '#38e8ff')
+    stencilTop.position.set(-0.86, 3.44, 0.095)
+    this.pivot.add(stencilTop)
+
+    const stencilBot = makeStencilDecal('SIGIL SEAL // AUTH 03', 1.48, 0.24, '#ffd166')
+    stencilBot.position.set(-0.86, -3.48, 0.095)
+    this.pivot.add(stencilBot)
+
     this.doorEdgeLed = new THREE.MeshStandardMaterial({
       color: 0x3a2810,
       emissive: 0xffcf5c,
       emissiveIntensity: 1.1,
     })
     const seamLed = new THREE.Mesh(new THREE.BoxGeometry(0.06, 2.4, 0.06), this.doorEdgeLed)
-    seamLed.position.set(-2.15, 0, 0.1)
+    seamLed.position.set(-2.14, 0, 0.12)
     this.pivot.add(seamLed)
+  }
 
-    return this.addHitBox(this.pivot, 'hatch-lock', 2.48, 7.6, 0.72, -1.24, 0, 0.2)
+  private buildRetinaScanner(): void {
+    const unit = new THREE.Group()
+    unit.position.set(-1.02, 1.48, 0.11)
+
+    unit.add(makeBezelBox(1.56, 1.76, 0.16, 0x1a222c, 0x566475, this.metalTex, true))
+
+    const hdr = makePlate('02 // RETINA SCAN', 1.18, 0.2, '#38e8ff', '#0f1820')
+    hdr.position.set(-0.1, 0.7, 0.1)
+    unit.add(hdr)
+
+    const led = makeJeweledLed(0x3a2010, 0xffcf5c, 0.052)
+    led.group.position.set(0.6, 0.7, 0.11)
+    unit.add(led.group)
+    this.retinaLedMat = led.mat
+
+    // Protruding optical cylinder barrel
+    const barrel = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.56, 0.6, 0.18, 28),
+      new THREE.MeshStandardMaterial({ color: 0x26313e, roughness: 0.3, metalness: 0.88 }),
+    )
+    barrel.rotation.x = Math.PI / 2
+    barrel.position.set(0, -0.1, 0.14)
+    unit.add(barrel)
+
+    // Rotating machined aperture ring
+    this.retinaRingGroup = new THREE.Group()
+    this.retinaRingGroup.position.set(0, -0.1, 0.24)
+    const brassRing = new THREE.Mesh(
+      new THREE.TorusGeometry(0.52, 0.036, 8, 28),
+      new THREE.MeshStandardMaterial({ color: 0xd9b355, roughness: 0.26, metalness: 0.9 }),
+    )
+    this.retinaRingGroup.add(brassRing)
+    const tickMat = new THREE.MeshStandardMaterial({ color: 0x38e8ff, emissive: 0x22e5ff, emissiveIntensity: 0.8 })
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2
+      const tick = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.1, 0.05), tickMat)
+      tick.position.set(Math.cos(a) * 0.52, Math.sin(a) * 0.52, 0.02)
+      tick.rotation.z = a + Math.PI / 2
+      this.retinaRingGroup.add(tick)
+    }
+    unit.add(this.retinaRingGroup)
+
+    // Live circular cornea/iris scanner display
+    const lens = new THREE.Mesh(
+      new THREE.CircleGeometry(0.47, 32),
+      new THREE.MeshBasicMaterial({ map: this.retinaDisplay.texture }),
+    )
+    lens.position.set(0, -0.1, 0.24)
+    unit.add(lens)
+
+    this.addHitBox(unit, 'auth-retina', 1.62, 1.82, 0.62, 0, 0, 0.2)
+    this.pivot.add(unit)
+  }
+
+  private buildSigilSocket(): void {
+    const unit = new THREE.Group()
+    unit.position.set(-1.02, -0.84, 0.11)
+
+    unit.add(makeBezelBox(1.56, 2.24, 0.16, 0x1e202a, 0x6b5c42, this.metalTex, true))
+
+    const hdr = makePlate('03 // SIGIL SEAL', 1.18, 0.2, '#ffd166', '#1b160d')
+    hdr.position.set(-0.1, 0.94, 0.1)
+    unit.add(hdr)
+
+    const led = makeJeweledLed(0x3a2810, 0xffcf5c, 0.052)
+    led.group.position.set(0.6, 0.94, 0.11)
+    unit.add(led.group)
+    this.sigilLedMat = led.mat
+
+    // Recessed octagonal socket cavity in upper half
+    const cavity = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.52, 0.52, 0.12, 8),
+      new THREE.MeshStandardMaterial({ color: 0x090c11, roughness: 0.85, metalness: 0.35 }),
+    )
+    cavity.rotation.x = Math.PI / 2
+    cavity.position.set(0, 0.28, 0.06)
+    unit.add(cavity)
+
+    this.sigilSocketRingMat = new THREE.MeshStandardMaterial({
+      color: 0x4a3b18,
+      emissive: 0xffd166,
+      emissiveIntensity: 0.9,
+    })
+    const socketRing = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.032, 8, 8), this.sigilSocketRingMat)
+    socketRing.position.set(0, 0.28, 0.12)
+    unit.add(socketRing)
+
+    // Lower brass resting cradle for the unslotted sigil
+    const cradle = new THREE.Mesh(
+      new THREE.BoxGeometry(0.96, 0.12, 0.16),
+      new THREE.MeshStandardMaterial({ color: 0x7c6438, roughness: 0.32, metalness: 0.84 }),
+    )
+    cradle.position.set(0, -0.96, 0.12)
+    unit.add(cradle)
+
+    // Mysterious sacred-geometry 3D Sigil artifact
+    const built = makeGeometricSigil(0.42, 0xd9b355, 0x22e5ff)
+    this.sigilGroup = built.group
+    this.sigilGlowMat = built.glowMat
+    this.sigilGroup.position.set(0, -0.58, 0.24)
+    unit.add(this.sigilGroup)
+
+    this.addHitBox(unit, 'auth-sigil', 1.62, 2.28, 0.68, 0, 0, 0.22)
+    this.pivot.add(unit)
+  }
+
+  private buildInteriorClutter(): void {
+    this.innerGroup.add(
+      makeWireBundle(
+        [
+          new THREE.Vector3(1.0, 3.65, 0.08),
+          new THREE.Vector3(1.0, 0.8, 0.12),
+          new THREE.Vector3(1.0, -0.68, 0.12),
+          new THREE.Vector3(1.0, -3.65, 0.08),
+        ],
+        [0x38bdf8, 0xffd166, 0xe63946],
+        0.022,
+      ),
+    )
+
+    this.innerGroup.add(
+      makeHydraulicPipe(
+        [
+          new THREE.Vector3(-1.0, 3.65, 0.09),
+          new THREE.Vector3(-1.0, 0.8, 0.11),
+          new THREE.Vector3(-1.0, -0.68, 0.11),
+          new THREE.Vector3(-1.0, -3.65, 0.09),
+        ],
+        0.036,
+        0x708294,
+      ),
+    )
+
+    const topVent = makeVentLouver(1.12, 0.2, 3)
+    topVent.position.set(0.36, 3.74, 0.05)
+    this.innerGroup.add(topVent)
+
+    const topTag = makeStencilDecal('R-WING // ARMS', 0.72, 0.18, '#52ffea')
+    topTag.position.set(-0.56, 3.74, 0.07)
+    this.innerGroup.add(topTag)
+
+    const midTag = makeStencilDecal('CAUTION: RECOIL // 6-CH', 1.24, 0.14, '#ffd166')
+    midTag.position.set(0, -0.64, 0.08)
+    this.innerGroup.add(midTag)
+
+    const botVent = makeVentLouver(1.42, 0.14, 3)
+    botVent.position.set(0, -3.84, 0.05)
+    this.innerGroup.add(botVent)
+
+    addScrewRow(this.innerGroup, -0.92, 3.64, 0.92, 3.64, 0.075, 7, 0.024)
+    addScrewRow(this.innerGroup, -0.92, -0.66, 0.92, -0.66, 0.075, 7, 0.022)
+    addScrewRow(this.innerGroup, -0.92, -3.78, 0.92, -3.78, 0.075, 7, 0.024)
   }
 
   private buildSwordPedestal(): void {
@@ -564,10 +800,47 @@ export class RightDoor {
     const t = this.time
 
     const p = easeInOutCubic(state.hatch.progress)
-    // Open outward toward +Z and wrap cleanly around pilot at +150° (+2.62 rad)
-    this.pivot.rotation.y = THREE.MathUtils.lerp(0, 2.62, p)
-    this.doorEdgeLed.emissive.setHex(state.hatch.open ? 0x39f27a : 0xffcf5c)
+    // Open outward toward +Z and wrap inward around seated pilot at +130° (+2.26 rad)
+    this.pivot.rotation.y = THREE.MathUtils.lerp(0, 2.26, p)
+
+    // Interlocking exterior gears counter-rotate against LeftDoor gears (half-tooth phase offset!)
+    this.gearTop.rotation.z = -state.hatch.gearAngle + Math.PI / 12
+    this.gearBot.rotation.z = state.hatch.gearAngle + Math.PI / 12
+    this.gearPinion.rotation.z = -state.hatch.gearAngle * 1.333
+
+    this.doorEdgeLed.emissive.setHex(state.auth.allUnlocked || state.hatch.open ? 0x39f27a : 0xffcf5c)
     this.doorEdgeLed.emissiveIntensity = state.hatch.open ? 0.5 : 1.15 + Math.sin(t * 5) * 0.35
+
+    // Exterior Retina Scanner lens & rotating aperture
+    const auth = state.auth
+    if (state.hatch.progress < 0.7 && t - this.lastRetinaUpdate > 0.05) {
+      this.lastRetinaUpdate = t
+      this.retinaDisplay.updateRetinaDisplay(state, t)
+    }
+    this.retinaRingGroup.rotation.z += dt * (auth.retinaScanning ? 2.8 : auth.retinaOk ? 0.25 : 0.45)
+    this.retinaLedMat.emissive.setHex(
+      auth.retinaOk ? 0x39f27a : auth.retinaScanning ? 0x22e5ff : 0xffcf5c,
+    )
+    this.retinaLedMat.emissiveIntensity = auth.retinaOk
+      ? 2.0
+      : auth.retinaScanning
+        ? 1.6 + Math.sin(t * 18) * 0.6
+        : 0.9 + Math.sin(t * 5) * 0.3
+
+    // Exterior Geometric Sigil docking & socket glow
+    const sp = easeInOutCubic(auth.sigilProgress)
+    this.sigilGroup.position.set(
+      0,
+      THREE.MathUtils.lerp(-0.58, 0.28, sp),
+      THREE.MathUtils.lerp(0.24, 0.11, sp) + Math.sin(sp * Math.PI) * 0.14,
+    )
+    this.sigilGroup.rotation.z = auth.sigilInserted ? auth.sigilAngle : Math.sin(t * 1.6) * 0.25
+    this.sigilGlowMat.emissive.setHex(auth.sigilProgress >= 0.99 ? 0x39f27a : 0x22e5ff)
+    this.sigilGlowMat.emissiveIntensity = auth.sigilProgress >= 0.99 ? 2.2 : 1.0 + Math.sin(t * 4) * 0.35
+    this.sigilSocketRingMat.emissive.setHex(auth.sigilProgress >= 0.99 ? 0x39f27a : 0xffd166)
+    this.sigilSocketRingMat.emissiveIntensity = auth.sigilProgress >= 0.99 ? 2.0 : 0.8 + Math.sin(t * 5) * 0.3
+    this.sigilLedMat.emissive.setHex(auth.sigilInserted ? 0x39f27a : 0xffcf5c)
+    this.sigilLedMat.emissiveIntensity = auth.sigilInserted ? 2.0 : 0.9 + Math.sin(t * 5) * 0.3
 
     const isDark = state.powerState === 'DARK'
     const core = state.coreSlot.insertedCoreId ? CORES[state.coreSlot.insertedCoreId] : null

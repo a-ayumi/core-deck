@@ -1,6 +1,13 @@
 import * as THREE from 'three'
 import { CORE_ORDER, CORES } from '../core/constants.ts'
 import type { CockpitEvent, CockpitState, CoreId, DeckView, QualityMode } from '../core/types.ts'
+import {
+  addScrewRow,
+  makeHydraulicPipe,
+  makeStencilDecal,
+  makeVentLouver,
+  makeWireBundle,
+} from './greebles.ts'
 import { LeftDoor } from './leftDoor.ts'
 import {
   makeBezelBox,
@@ -442,6 +449,69 @@ export class CockpitScene {
     this.slashBeamMesh.position.set(0, 2.6, -0.12)
     this.slashBeamMesh.rotation.z = 0.42
     this.scene.add(this.slashBeamMesh)
+
+    // Dense interior cockpit clutter: overhead wire looms, pillar hydraulic pipes, louvers, screws & stencils
+    this.scene.add(
+      makeWireBundle(
+        [
+          new THREE.Vector3(-2.0, 3.68, 0.36),
+          new THREE.Vector3(-0.9, 3.74, 0.42),
+          new THREE.Vector3(0.9, 3.74, 0.42),
+          new THREE.Vector3(2.0, 3.68, 0.36),
+        ],
+        [0xe63946, 0xffd166, 0x38bdf8],
+        0.028,
+      ),
+    )
+    this.scene.add(
+      makeHydraulicPipe(
+        [
+          new THREE.Vector3(-2.02, 3.65, 0.44),
+          new THREE.Vector3(-2.02, 1.42, 0.44),
+          new THREE.Vector3(-2.02, -0.95, 0.44),
+          new THREE.Vector3(-2.02, -3.75, 0.44),
+        ],
+        0.044,
+        0x9c7246,
+      ),
+    )
+    this.scene.add(
+      makeHydraulicPipe(
+        [
+          new THREE.Vector3(2.02, 3.65, 0.44),
+          new THREE.Vector3(2.02, 1.42, 0.44),
+          new THREE.Vector3(2.02, -0.95, 0.44),
+          new THREE.Vector3(2.02, -3.75, 0.44),
+        ],
+        0.044,
+        0x6f8296,
+      ),
+    )
+
+    for (const dy of dividersY) {
+      addScrewRow(this.scene, -1.96, dy, 1.96, dy, 0.14, 9, 0.024)
+    }
+    addScrewRow(this.scene, -1.96, 3.92, -1.16, 3.92, 0.85, 3, 0.028)
+    addScrewRow(this.scene, 1.16, 3.92, 1.96, 3.92, 0.85, 3, 0.028)
+
+    const archTag = makeStencilDecal('CORE-DECK MK-IV // OPTICS CAL', 1.86, 0.2, '#38e8ff')
+    archTag.position.set(0, 3.92, 0.86)
+    this.scene.add(archTag)
+
+    const divTag1 = makeStencilDecal('NO STEP // HIGH TEMP', 1.24, 0.14, '#ffd166')
+    divTag1.position.set(-1.15, -0.14, 0.165)
+    this.scene.add(divTag1)
+
+    const divTag2 = makeStencilDecal('SYNC BUS 48V', 0.96, 0.14, '#ff7b54')
+    divTag2.position.set(1.24, -1.78, 0.165)
+    this.scene.add(divTag2)
+
+    const footVentL = makeVentLouver(1.4, 0.18, 3)
+    footVentL.position.set(-1.12, -3.96, 0.15)
+    this.scene.add(footVentL)
+    const footVentR = makeVentLouver(1.4, 0.18, 3)
+    footVentR.position.set(1.12, -3.96, 0.15)
+    this.scene.add(footVentR)
   }
 
   private buildUpperDash(): void {
@@ -900,8 +970,8 @@ export class CockpitScene {
       this.sparks.push({ mesh, vel: new THREE.Vector3(), life: 0, maxLife: 0.4 })
     }
 
-    const puffGeo = new THREE.SphereGeometry(0.16, 10, 10)
-    for (let i = 0; i < 26; i++) {
+    const puffGeo = new THREE.SphereGeometry(0.22, 10, 10)
+    for (let i = 0; i < 64; i++) {
       const mat = new THREE.MeshBasicMaterial({ color: 0xe6f2f8, transparent: true, opacity: 0, depthWrite: false })
       const mesh = new THREE.Mesh(puffGeo, mat)
       mesh.visible = false
@@ -943,20 +1013,24 @@ export class CockpitScene {
     }
   }
 
-  private spawnSteamBurst(origin: THREE.Vector3, count = 10): void {
+  private spawnSteamBurst(origin: THREE.Vector3, count = 10, spreadY = 0.2, velScale = 1): void {
     const max = this.quality === 'high' ? count : Math.ceil(count * 0.5)
     let spawned = 0
     for (const p of this.steamPuffs) {
       if (p.life > 0) continue
       p.mesh.visible = true
       p.mesh.position.set(
-        origin.x + (Math.random() - 0.5) * 0.45,
-        origin.y + (Math.random() - 0.5) * 0.2,
-        origin.z + Math.random() * 0.25,
+        origin.x + (Math.random() - 0.5) * 0.55,
+        origin.y + (Math.random() - 0.5) * spreadY,
+        origin.z + Math.random() * 0.3,
       )
-      p.mesh.scale.setScalar(0.6 + Math.random() * 0.6)
-      p.vel.set((Math.random() - 0.5) * 1.1, 1.4 + Math.random() * 1.6, 0.4 + Math.random() * 0.8)
-      p.maxLife = 0.7 + Math.random() * 0.6
+      p.mesh.scale.setScalar((0.75 + Math.random() * 0.75) * velScale)
+      p.vel.set(
+        (Math.random() - 0.5) * 1.9 * velScale,
+        (0.9 + Math.random() * 1.5) * velScale,
+        (0.8 + Math.random() * 1.4) * velScale,
+      )
+      p.maxLife = 0.85 + Math.random() * 0.65
       p.life = p.maxLife
       spawned++
       if (spawned >= max) break
@@ -965,12 +1039,19 @@ export class CockpitScene {
 
   handleEvent(event: CockpitEvent): void {
     switch (event.type) {
+      case 'AUTH_PASS_OK':
+      case 'AUTH_RETINA_OK':
+      case 'AUTH_SIGIL_LOCK':
+        this.shakeIntensity = Math.max(this.shakeIntensity, 0.08)
+        this.spawnSteamBurst(new THREE.Vector3(0, 0, 1.05), 8, 2.4, 1.0)
+        break
       case 'HATCH_OPEN':
-        this.shakeIntensity = Math.max(this.shakeIntensity, 0.14)
-        this.spawnSteamBurst(new THREE.Vector3(0, 0, 1.0), 8)
+        this.shakeIntensity = Math.max(this.shakeIntensity, 0.2)
+        this.spawnSteamBurst(new THREE.Vector3(0, 0, 1.15), 22, 5.6, 1.35)
         break
       case 'HATCH_CLOSE':
         this.shakeIntensity = Math.max(this.shakeIntensity, 0.18)
+        this.spawnSteamBurst(new THREE.Vector3(0, 0, 1.1), 10, 4.0, 1.0)
         break
       case 'CORE_LOCK':
         if (event.locked) this.shakeIntensity = Math.max(this.shakeIntensity, 0.11)
@@ -1031,30 +1112,31 @@ export class CockpitScene {
     const tanHalf = Math.tan(vRad)
 
     if (this.isWideLayout) {
-      // Desktop widescreen: show ALL 3 wrap-around wings symmetrically!
-      const needWidth = THREE.MathUtils.lerp(4.9, 8.65, hatchProgress)
-      const needHeight = 9.05
+      // Desktop widescreen: compact close-up when sealed, panoramic 3-wing wrap-around when open
+      const needWidth = THREE.MathUtils.lerp(4.65, 8.85, hatchProgress)
+      const needHeight = THREE.MathUtils.lerp(8.5, 9.05, hatchProgress)
       const dist = Math.max(needHeight / (2 * tanHalf), needWidth / (2 * tanHalf * aspect))
-      this.goalCamPos.set(0, 0.16, dist + THREE.MathUtils.lerp(0.8, 1.35, hatchProgress))
-      this.goalCamTarget.set(0, 0.04, THREE.MathUtils.lerp(0.8, 0.35, hatchProgress))
-    } else if (hatchProgress < 0.3) {
-      // Mobile portrait closed doors
-      const dist = Math.max(8.75 / (2 * tanHalf), 4.75 / (2 * tanHalf * aspect))
-      this.goalCamPos.set(0, 0.12, dist + 0.75)
-      this.goalCamTarget.set(0, 0.04, 0.8)
+      this.goalCamPos.set(0, 0.14, dist + THREE.MathUtils.lerp(0.85, 1.45, hatchProgress))
+      this.goalCamTarget.set(0, 0.04, THREE.MathUtils.lerp(0.85, 0.45, hatchProgress))
+    } else if (hatchProgress < 0.28) {
+      // Mobile portrait sealed compact view: frame Passcode + Retina + Sigil + Gears clearly
+      const dist = Math.max(8.45 / (2 * tanHalf), 4.65 / (2 * tanHalf * aspect))
+      this.goalCamPos.set(0, 0.1, dist + 0.7)
+      this.goalCamTarget.set(0, 0.02, 0.85)
     } else if (this.activeDeck === 'left') {
-      // Perpendicular view of Left Door interior!
-      const dist = Math.max(8.7 / (2 * tanHalf), 2.75 / (2 * tanHalf * aspect))
-      this.goalCamPos.set(-3.12 + Math.sin(0.52) * dist, 0.04, 1.36 + Math.cos(0.52) * dist)
-      this.goalCamTarget.set(-3.12, -0.02, 1.36)
+      // Seated center head-turn LEFT: stay in center pilot seat, turn gaze toward LeftDoor!
+      const seatZ = Math.max(8.6 / (2 * tanHalf), 3.65 / (2 * tanHalf * aspect)) + 0.55
+      this.goalCamPos.set(0.32, 0.1, seatZ)
+      this.goalCamTarget.set(-2.9, -0.02, 1.65)
     } else if (this.activeDeck === 'right') {
-      // Perpendicular view of Right Door interior!
-      const dist = Math.max(8.7 / (2 * tanHalf), 2.75 / (2 * tanHalf * aspect))
-      this.goalCamPos.set(3.12 - Math.sin(0.52) * dist, 0.04, 1.36 + Math.cos(0.52) * dist)
-      this.goalCamTarget.set(3.12, -0.02, 1.36)
+      // Seated center head-turn RIGHT: stay in center pilot seat, turn gaze toward RightDoor!
+      const seatZ = Math.max(8.6 / (2 * tanHalf), 3.65 / (2 * tanHalf * aspect)) + 0.55
+      this.goalCamPos.set(-0.32, 0.1, seatZ)
+      this.goalCamTarget.set(2.9, -0.02, 1.65)
     } else {
-      const dist = Math.max(8.8 / (2 * tanHalf), 4.85 / (2 * tanHalf * aspect))
-      this.goalCamPos.set(0, 0.14, dist + 0.55)
+      // Seated center straight ahead
+      const seatZ = Math.max(8.8 / (2 * tanHalf), 4.85 / (2 * tanHalf * aspect)) + 0.55
+      this.goalCamPos.set(0, 0.12, seatZ)
       this.goalCamTarget.set(0, 0.04, 0)
     }
   }
@@ -1113,6 +1195,15 @@ export class CockpitScene {
     // Update clamshell left & right doors
     this.leftDoor.update(dt, state)
     this.rightDoor.update(dt, state)
+
+    // Continuous thick pressurized steam pouring from center seam while heavy geared doors open
+    if (state.hatch.progress > 0.02 && state.hatch.progress < 0.92) {
+      const rate = this.quality === 'high' ? 28 : 12
+      if (Math.random() < dt * rate) {
+        const yOff = (Math.random() - 0.5) * 6.0
+        this.spawnSteamBurst(new THREE.Vector3(0, yOff, 1.05), 2, 0.5, 1.25)
+      }
+    }
 
     // Subtle hydraulic piston strut tracking
     this.pistonL.scale.x = 0.65 + state.hatch.progress * 0.45
@@ -1262,7 +1353,8 @@ export class CockpitScene {
     this.cableLedMat.emissive.setHex(state.maintenance.cableConnected ? 0x39f27a : 0xff3b3b)
     this.cableLedMat.emissiveIntensity = isDark ? 0.15 : 1.2
 
-    // Drop-down optics visor smooth rail descent
+    // Drop-down optics visor smooth rail descent (hidden behind sealed blast doors)
+    this.visorArmPivot.visible = state.hatch.progress > 0.35
     this.visorArmPivot.position.y = THREE.MathUtils.lerp(4.92, 3.92, state.visor.deployed)
     this.visorArmPivot.rotation.x = THREE.MathUtils.lerp(-0.18, 0.0, state.visor.deployed)
     this.visorHudMesh.visible = state.visor.deployed > 0.35

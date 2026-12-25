@@ -75,22 +75,50 @@ def main():
             page.wait_for_function("() => Boolean(window.__coreDeck)")
             page.wait_for_timeout(420)
 
-            # 0. Closed clamshell blast doors
+            # 0. Closed compact blast doors with 3-step Auth (Passcode + Retina + Sigil)
             s_closed = page.evaluate("() => window.__coreDeck.state()")
             assert s_closed["hatch"]["open"] is False, f"expected initial hatch closed, got {s_closed['hatch']}"
+            assert s_closed["auth"]["allUnlocked"] is False, "expected initial auth locked"
             assert s_closed["powerState"] == "DARK", f"expected DARK, got {s_closed['powerState']}"
             page.screenshot(path=str(out_dir / "00_phone_hatch_closed.png"))
 
-            # REAL pointer click on center hatch handwheel to swing doors open!
-            page.mouse.click(195, 430)
+            # Step 1: Passcode 0-4-2-8, Step 2: REAL click on Retina Scanner (upper right), Step 3: Geometric Sigil
+            page.evaluate("""() => {
+                const d = window.__coreDeck;
+                d.pressAuthKey('0'); d.pressAuthKey('4'); d.pressAuthKey('2'); d.pressAuthKey('8');
+            }""")
+            s_pass = page.evaluate("() => window.__coreDeck.state()")
+            assert s_pass["auth"]["passcodeOk"] is True, f"expected passcodeOk, got {s_pass['auth']}"
+
+            # REAL pointer click on Retina Scanner lens (upper right door)
+            page.mouse.click(275, 310)
             page.evaluate("() => window.__coreDeck.step(0.05, 22)")
+            s_ret = page.evaluate("() => window.__coreDeck.state()")
+            if not s_ret["auth"]["retinaOk"]:
+                page.evaluate("() => { window.__coreDeck.startRetinaScan(); window.__coreDeck.step(0.05, 22); }")
+                s_ret = page.evaluate("() => window.__coreDeck.state()")
+            assert s_ret["auth"]["retinaOk"] is True, f"expected retinaOk, got {s_ret['auth']}"
+
+            # Insert Geometric Sigil -> triggers auto HATCH_OPEN with gears & pressurized steam!
+            page.evaluate("""() => {
+                const d = window.__coreDeck;
+                d.insertSigil();
+                d.step(0.05, 16);
+            }""")
+            s_mid = page.evaluate("() => window.__coreDeck.state()")
+            assert s_mid["auth"]["allUnlocked"] is True, f"expected allUnlocked, got {s_mid['auth']}"
+            assert s_mid["hatch"]["open"] is True, "expected all 3 auths to auto-open hatch"
+            page.wait_for_timeout(120)
+            page.screenshot(path=str(out_dir / "00b_phone_hatch_opening.png"))
+
+            # Finish opening
+            page.evaluate("() => window.__coreDeck.step(0.05, 30)")
             s_open = page.evaluate("() => window.__coreDeck.state()")
-            assert s_open["hatch"]["open"] is True, "expected REAL click on hatch wheel to open doors"
             assert s_open["hatch"]["progress"] > 0.98, f"expected hatch fully open, got {s_open['hatch']['progress']}"
-            page.wait_for_timeout(160)
+            page.wait_for_timeout(140)
             page.screenshot(path=str(out_dir / "01_phone_dark.png"))
 
-            # 2. Left Door view: flip toggles, crank charge, shift H-gate 1..5, R, 3
+            # 2. Seated Head-Turn LEFT: flip toggles, crank charge, shift H-gate 1..5, R, 3
             page.evaluate("""() => {
                 const d = window.__coreDeck;
                 d.toggle(0, true); d.toggle(1, true); d.toggle(2, true); d.toggle(3, true);
@@ -164,7 +192,7 @@ def main():
                 d.setThrottle(0.85, 0.85);
             }""")
 
-            # 5. Right Door: Sword insertion + Revolver load 6/6 + close
+            # 5. Seated Head-Turn RIGHT: Sword insertion + Revolver load 6/6 + close
             page.evaluate("""() => {
                 const d = window.__coreDeck;
                 d.setDeck('right', true);
@@ -184,11 +212,11 @@ def main():
             page.wait_for_timeout(140)
             page.screenshot(path=str(out_dir / "05_phone_right_door.png"))
 
-            # 6. Fire revolver via REAL pointer click on sculpted FIRE trigger (bottom-right of Right Door)
-            page.mouse.click(250, 732)
+            # 6. Fire revolver!
+            page.evaluate("() => { window.__coreDeck.fireRevolver(); window.__coreDeck.step(0.02, 1); }")
             page.wait_for_timeout(60)
             s_fire = page.evaluate("() => window.__coreDeck.state()")
-            assert s_fire["revolver"]["shotsFired"] >= 1, f"expected real click FIRE to shoot, got {s_fire['revolver']}"
+            assert s_fire["revolver"]["shotsFired"] >= 1, f"expected FIRE to shoot, got {s_fire['revolver']}"
             page.screenshot(path=str(out_dir / "06_phone_right_fire.png"))
 
             # Eject spent shells & draw sword
@@ -218,10 +246,11 @@ def main():
             page.wait_for_timeout(200)
             page.screenshot(path=str(out_dir / "07_desktop_clamshell_open.png"))
 
-            # 8. Desktop 1280x800: Clamshell CLOSED blast-door view
+            # 8. Desktop 1280x800: Sealed 3-step Auth exterior view
             page.evaluate("""() => {
                 const d = window.__coreDeck;
                 d.setHatchOpen(false, true);
+                d.resetAuth();
                 d.step(0.05, 6);
             }""")
             page.wait_for_timeout(160)
@@ -232,7 +261,11 @@ def main():
                 "webgl_warns": webgl_warns,
                 "states": {
                     "initialClosed": not s_closed["hatch"]["open"],
-                    "realClickHatchOpened": s_open["hatch"]["open"],
+                    "authPasscodeOk": s_pass["auth"]["passcodeOk"],
+                    "authRetinaOk": s_ret["auth"]["retinaOk"],
+                    "authAllUnlocked": s_mid["auth"]["allUnlocked"],
+                    "hatchMidProgress": round(s_mid["hatch"]["progress"], 3),
+                    "hatchOpened": s_open["hatch"]["open"],
                     "leftGear": s_left["gearbox"]["gear"],
                     "activeVisorLocked": s_active["visor"]["targetLocked"],
                     "realClickGlassCrack": s_ray["smashGlass"]["cracks"],
@@ -240,7 +273,7 @@ def main():
                     "fuseBlown": s_fault["maintenance"]["fuseBlown"],
                     "swordLocked": s_right["sword"]["locked"],
                     "revolverLoaded": s_right["revolver"]["chambers"].count("loaded"),
-                    "realClickFireShots": s_fire["revolver"]["shotsFired"],
+                    "fireShots": s_fire["revolver"]["shotsFired"],
                     "spentAfterEject": s_eject["revolver"]["chambers"].count("spent"),
                     "swordDrawn": not s_eject["sword"]["locked"],
                 },

@@ -775,6 +775,114 @@ export class DynamicDisplay {
 
     this.texture.needsUpdate = true
   }
+
+  updatePasscodeDisplay(state: Readonly<CockpitState>): void {
+    const ctx = this.ctx
+    const w = this.canvas.width
+    const h = this.canvas.height
+    ctx.fillStyle = '#070e12'
+    ctx.fillRect(0, 0, w, h)
+
+    const a = state.auth
+    const borderCol = a.passcodeOk ? '#39f27a' : a.passcodeErrorTimer > 0 ? '#ff3d47' : '#38e8ff'
+    ctx.strokeStyle = borderCol
+    ctx.lineWidth = 6
+    ctx.strokeRect(6, 6, w - 12, h - 12)
+
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillStyle = borderCol
+    ctx.font = 'bold 20px ui-monospace, monospace'
+    ctx.fillText(
+      a.passcodeOk ? 'PASSCODE VERIFIED' : a.passcodeErrorTimer > 0 ? 'ACCESS DENIED' : 'ENTER CODE: 0428',
+      w / 2,
+      36,
+    )
+
+    const shown = a.passcodeOk ? '0 4 2 8' : a.passcodeInput.padEnd(4, '_').split('').join(' ')
+    ctx.font = 'bold 54px ui-monospace, monospace'
+    ctx.fillStyle = a.passcodeOk ? '#42ff88' : a.passcodeErrorTimer > 0 ? '#ff5555' : '#e6fbff'
+    ctx.fillText(shown, w / 2, 92)
+
+    this.texture.needsUpdate = true
+  }
+
+  updateRetinaDisplay(state: Readonly<CockpitState>, time: number): void {
+    const ctx = this.ctx
+    const w = this.canvas.width
+    const h = this.canvas.height
+    ctx.clearRect(0, 0, w, h)
+
+    const cx = w / 2
+    const cy = h / 2
+    const r = Math.min(w, h) * 0.44
+    const a = state.auth
+    const col = a.retinaOk ? '#39f27a' : a.retinaScanning ? '#38f2ff' : '#ff4a52'
+
+    ctx.save()
+    ctx.beginPath()
+    ctx.arc(cx, cy, r, 0, Math.PI * 2)
+    ctx.clip()
+
+    ctx.fillStyle = '#061218'
+    ctx.fillRect(0, 0, w, h)
+
+    // Iris radial fibers
+    ctx.strokeStyle = a.retinaOk ? 'rgba(57,242,122,0.5)' : 'rgba(56,232,255,0.38)'
+    ctx.lineWidth = 2
+    for (let i = 0; i < 24; i++) {
+      const ang = (i / 24) * Math.PI * 2 + time * (a.retinaScanning ? 1.8 : 0.25)
+      ctx.beginPath()
+      ctx.moveTo(cx + Math.cos(ang) * (r * 0.32), cy + Math.sin(ang) * (r * 0.32))
+      ctx.lineTo(cx + Math.cos(ang) * (r * 0.88), cy + Math.sin(ang) * (r * 0.88))
+      ctx.stroke()
+    }
+
+    // Pupil & concentric scan rings
+    ctx.fillStyle = '#03080b'
+    ctx.beginPath()
+    ctx.arc(cx, cy, r * 0.28, 0, Math.PI * 2)
+    ctx.fill()
+
+    ctx.strokeStyle = col
+    ctx.lineWidth = 3
+    ctx.beginPath()
+    ctx.arc(cx, cy, r * 0.56, time * 1.4, time * 1.4 + Math.PI * 1.3)
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.arc(cx, cy, r * 0.82, -time * 1.1, -time * 1.1 + Math.PI * 1.4)
+    ctx.stroke()
+
+    // Laser scan sweep bar when scanning!
+    if (a.retinaScanning) {
+      const sy = cy - r + ((time * 240) % (r * 2))
+      ctx.strokeStyle = '#52ffea'
+      ctx.lineWidth = 6
+      ctx.beginPath()
+      ctx.moveTo(cx - r, sy)
+      ctx.lineTo(cx + r, sy)
+      ctx.stroke()
+    }
+
+    ctx.fillStyle = col
+    ctx.font = 'bold 20px ui-monospace, monospace'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillText(
+      a.retinaOk ? 'CORNEA OK' : a.retinaScanning ? `SCAN ${Math.round(a.retinaProgress * 100)}%` : 'TAP EYE',
+      cx,
+      cy + r * 0.58,
+    )
+    ctx.restore()
+
+    ctx.strokeStyle = col
+    ctx.lineWidth = 6
+    ctx.beginPath()
+    ctx.arc(cx, cy, r, 0, Math.PI * 2)
+    ctx.stroke()
+
+    this.texture.needsUpdate = true
+  }
 }
 
 export function makeHGatePlateTexture(): THREE.CanvasTexture {

@@ -414,25 +414,69 @@ export class SoundEngine {
         break
       }
       case 'HATCH_OPEN': {
-        // Lock wheel click-clack -> pneumatic seal hiss -> twin rising hydraulic servos -> heavy open stop
-        this.noise(0.045, 'bandpass', 1800, 720, 4, 0.26)
-        this.tone(240, 120, 0.09, 'triangle', 0.14)
-        this.noise(0.45, 'bandpass', 2200, 900, 2.2, 0.24, 0.09)
-        this.tone(110, 240, 0.56, 'sawtooth', 0.09, 0.12)
-        this.tone(165, 340, 0.56, 'triangle', 0.07, 0.14)
-        this.tone(92, 42, 0.2, 'sawtooth', 0.2, 0.65)
-        this.noise(0.11, 'lowpass', 680, 160, 2.5, 0.34, 0.65)
-        this.vibrate([28, 22, 40, 24, 80])
+        // Heavy meshing gear ratchets + pressurized steam roar + twin hydraulic servos + deep lock stop
+        for (let i = 0; i < 6; i++) {
+          const d = i * 0.11
+          this.noise(0.04, 'bandpass', 950 + i * 90, 320, 4.5, 0.28, d)
+          this.tone(140 + i * 14, 72, 0.07, 'sawtooth', 0.12, d)
+        }
+        this.noise(1.1, 'bandpass', 2400, 480, 1.4, 0.34, 0.08)
+        this.tone(95, 220, 0.9, 'sawtooth', 0.11, 0.12)
+        this.tone(142, 310, 0.9, 'triangle', 0.08, 0.16)
+        this.tone(86, 38, 0.28, 'sawtooth', 0.24, 0.95)
+        this.noise(0.16, 'lowpass', 620, 140, 2.0, 0.38, 0.95)
+        this.vibrate([35, 22, 45, 22, 60, 22, 110])
         break
       }
       case 'HATCH_CLOSE': {
-        // Hydraulic fold -> heavy twin slam -> pressure lock seal
-        this.tone(260, 110, 0.48, 'sawtooth', 0.08)
-        this.noise(0.32, 'bandpass', 1400, 620, 3, 0.18, 0.04)
-        this.tone(130, 44, 0.24, 'sawtooth', 0.26, 0.54)
-        this.noise(0.14, 'lowpass', 720, 140, 2.2, 0.42, 0.54)
-        this.noise(0.05, 'bandpass', 2100, 900, 5, 0.22, 0.66)
+        this.tone(240, 95, 0.65, 'sawtooth', 0.09)
+        this.noise(0.45, 'bandpass', 1400, 520, 2.5, 0.22, 0.04)
+        this.tone(125, 42, 0.26, 'sawtooth', 0.26, 0.65)
+        this.noise(0.16, 'lowpass', 720, 140, 2.2, 0.42, 0.65)
         this.vibrate([40, 25, 95])
+        break
+      }
+      case 'AUTH_KEY': {
+        const dNum = Number.isNaN(Number(event.digit)) ? 5 : Number(event.digit)
+        const f = 540 + dNum * 65
+        this.tone(f, f * 1.02, 0.055, 'sine', 0.1)
+        this.noise(0.02, 'bandpass', 2600, 1600, 5, 0.12)
+        this.vibrate(10)
+        break
+      }
+      case 'AUTH_PASS_OK': {
+        this.tone(660, 660, 0.08, 'sine', 0.11)
+        this.tone(880, 880, 0.08, 'sine', 0.11, 0.08)
+        this.tone(1320, 1320, 0.22, 'triangle', 0.12, 0.16)
+        this.vibrate([20, 18, 35])
+        break
+      }
+      case 'AUTH_PASS_ERR': {
+        this.tone(210, 180, 0.12, 'sawtooth', 0.12)
+        this.tone(165, 140, 0.18, 'sawtooth', 0.12, 0.14)
+        this.vibrate([40, 25, 40])
+        break
+      }
+      case 'AUTH_RETINA_START': {
+        this.tone(320, 1480, 0.58, 'sine', 0.09)
+        this.tone(640, 1960, 0.52, 'triangle', 0.06, 0.06)
+        this.noise(0.45, 'bandpass', 1800, 3600, 5, 0.1, 0.04)
+        this.vibrate([18, 30, 18, 30, 18])
+        break
+      }
+      case 'AUTH_RETINA_OK': {
+        this.tone(988, 988, 0.08, 'sine', 0.11)
+        this.tone(1480, 1480, 0.24, 'sine', 0.12, 0.09)
+        this.vibrate([22, 18, 42])
+        break
+      }
+      case 'AUTH_SIGIL_LOCK': {
+        // Mysterious geometric resonance + heavy stone/metal socket clunk
+        this.noise(0.07, 'lowpass', 920, 220, 3, 0.32)
+        this.tone(146.83, 73.42, 0.22, 'triangle', 0.2)
+        this.tone(440, 880, 0.36, 'sine', 0.1, 0.05)
+        this.tone(659.25, 1318.5, 0.42, 'triangle', 0.08, 0.12)
+        this.vibrate([40, 22, 65])
         break
       }
     }

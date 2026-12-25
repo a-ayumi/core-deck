@@ -46,8 +46,18 @@ function showToast(msg: string, duration = 1.6): void {
 
 function eventLabel(ev: CockpitEvent): string | null {
   switch (ev.type) {
+    case 'AUTH_PASS_OK':
+      return 'PASSCODE ACCEPTED (0428)'
+    case 'AUTH_PASS_ERR':
+      return 'INVALID PASSCODE // TRY 0428'
+    case 'AUTH_RETINA_START':
+      return 'SCANNING RETINA...'
+    case 'AUTH_RETINA_OK':
+      return 'RETINA VERIFIED'
+    case 'AUTH_SIGIL_LOCK':
+      return 'SIGIL SEAL ENGAGED'
     case 'HATCH_OPEN':
-      return 'CLAMSHELL HATCH DEPLOYED'
+      return 'GEARS DISENGAGED // COCKPIT DEPLOYED'
     case 'HATCH_CLOSE':
       return 'ARMORED HATCH SEALED'
     case 'CORE_INSERT':
@@ -114,9 +124,16 @@ engine.onEvent((ev, state) => {
   if (label) showToast(label)
 })
 
-new CockpitInteraction(scene, engine, () => {
-  sound.unlock()
-})
+new CockpitInteraction(
+  scene,
+  engine,
+  () => {
+    sound.unlock()
+  },
+  () => {
+    syncDeckButtons(engine.getState())
+  },
+)
 
 function syncDeckButtons(state: Readonly<CockpitState>): void {
   const open = state.hatch.open
@@ -288,6 +305,11 @@ declare global {
       setMuted: (m: boolean) => void
       setHatchOpen: (open: boolean, instant?: boolean) => void
       toggleHatch: () => boolean
+      pressAuthKey: (digit: string) => void
+      startRetinaScan: () => void
+      insertSigil: () => void
+      unlockAllAuth: (instant?: boolean) => void
+      resetAuth: () => void
       setDeck: (deck: DeckView, instant?: boolean) => void
       getDeck: () => DeckView
       toggle: (idx: number, val?: boolean) => void
@@ -360,6 +382,31 @@ window.__coreDeck = {
     if (!res) scene.setDeck('center')
     syncHud(engine.getState())
     return res
+  },
+  pressAuthKey: (digit: string) => {
+    engine.pressAuthKey(digit)
+    scene.update(0.016, engine.getState())
+    syncHud(engine.getState())
+  },
+  startRetinaScan: () => {
+    engine.startRetinaScan()
+    scene.update(0.016, engine.getState())
+    syncHud(engine.getState())
+  },
+  insertSigil: () => {
+    engine.insertSigil()
+    scene.update(0.016, engine.getState())
+    syncHud(engine.getState())
+  },
+  unlockAllAuth: (instant = false) => {
+    engine.unlockAllAuth(instant)
+    scene.update(0.016, engine.getState())
+    syncHud(engine.getState())
+  },
+  resetAuth: () => {
+    engine.resetAuth()
+    scene.update(0.016, engine.getState())
+    syncHud(engine.getState())
   },
   setDeck: (deck: DeckView, instant = true) => {
     scene.setDeck(deck, instant)

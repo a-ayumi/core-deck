@@ -43,6 +43,19 @@ export interface CockpitState {
     open: boolean
     progress: number
     wheelAngle: number
+    gearAngle: number
+  }
+  auth: {
+    passcodeInput: string
+    passcodeOk: boolean
+    passcodeErrorTimer: number
+    retinaScanning: boolean
+    retinaProgress: number
+    retinaOk: boolean
+    sigilInserted: boolean
+    sigilProgress: number
+    sigilAngle: number
+    allUnlocked: boolean
   }
   toggles: [boolean, boolean, boolean, boolean]
   safetyCoverOpen: boolean
@@ -177,6 +190,12 @@ export type CockpitEvent =
   | { type: 'FUSE_REPLACE' }
   | { type: 'HATCH_OPEN' }
   | { type: 'HATCH_CLOSE' }
+  | { type: 'AUTH_KEY'; digit: string; input: string }
+  | { type: 'AUTH_PASS_OK' }
+  | { type: 'AUTH_PASS_ERR' }
+  | { type: 'AUTH_RETINA_START' }
+  | { type: 'AUTH_RETINA_OK' }
+  | { type: 'AUTH_SIGIL_LOCK' }
   | { type: 'SHUTDOWN' }
 
 export type CockpitEventListener = (event: CockpitEvent, state: Readonly<CockpitState>) => void

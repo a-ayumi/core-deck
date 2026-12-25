@@ -2,6 +2,14 @@ import * as THREE from 'three'
 import { TOGGLE_LABELS } from '../core/constants.ts'
 import type { CockpitState, GearPosition } from '../core/types.ts'
 import {
+  addScrewRow,
+  makeHydraulicPipe,
+  makeSpurGear,
+  makeStencilDecal,
+  makeVentLouver,
+  makeWireBundle,
+} from './greebles.ts'
+import {
   makeBezelBox,
   makeDetailedIgnition,
   makeDetailedToggle,
@@ -9,6 +17,7 @@ import {
   makePlate,
 } from './parts.ts'
 import {
+  DynamicDisplay,
   makeDialScaleTexture,
   makeDoorArmorTexture,
   makeHGatePlateTexture,
@@ -19,18 +28,30 @@ function easeInOutCubic(t: number): number {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2
 }
 
+const KEYPAD_ROWS: string[][] = [
+  ['1', '2', '3'],
+  ['4', '5', '6'],
+  ['7', '8', '9'],
+  ['C', '0', 'OK'],
+]
+
 export class LeftDoor {
   readonly pivot = new THREE.Group()
   readonly gearGateLocal = new THREE.Group()
-  readonly exteriorHitMesh: THREE.Mesh
   readonly innerGroup = new THREE.Group()
 
   private metalTex: THREE.CanvasTexture
   private hazardTex: THREE.CanvasTexture
   private hitTargets: THREE.Object3D[]
 
-  private lockWheelGroup!: THREE.Group
+  // Exterior auth & meshing gears
+  private gearTop!: THREE.Group
+  private gearBot!: THREE.Group
+  private gearPinion!: THREE.Group
   private doorEdgeLed!: THREE.MeshStandardMaterial
+  private passcodeDisplay = new DynamicDisplay(256, 128, false)
+  private passcodeLedMat!: THREE.MeshStandardMaterial
+  private lastPasscodeKey = ''
 
   // Controls
   private togglePivots: THREE.Group[] = []
@@ -64,7 +85,9 @@ export class LeftDoor {
     // Hinged on left edge of center console, protruding forward so it clears all center controls
     this.pivot.position.set(-2.18, 0, 0.82)
 
-    this.exteriorHitMesh = this.buildDoorSlab()
+    this.buildDoorSlab()
+    this.buildPasscodeKeypad()
+
     this.innerGroup.position.set(1.09, 0, -0.09)
     this.innerGroup.rotation.y = Math.PI
     this.pivot.add(this.innerGroup)
@@ -72,6 +95,7 @@ export class LeftDoor {
     this.buildSwitchBank()
     this.buildTuningAndCrank()
     this.buildGearbox()
+    this.buildInteriorClutter()
   }
 
   private addHitBox(
@@ -95,7 +119,7 @@ export class LeftDoor {
     return m
   }
 
-  private buildDoorSlab(): THREE.Mesh {
+  private buildDoorSlab(): void {
     const armorTex = makeDoorArmorTexture('L')
     const slabMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
@@ -124,6 +148,69 @@ export class LeftDoor {
       this.pivot.add(knuckle)
     }
 
+    // Interlocking jagged blast-door teeth along the center seam (mesh with RightDoor offset teeth)
+    const toothMat = new THREE.MeshStandardMaterial({ color: 0x4b5868, roughness: 0.34, metalness: 0.84 })
+    const hazardMat = new THREE.MeshStandardMaterial({ map: this.hazardTex, roughness: 0.48 })
+    for (const ty of [2.1, 0.0, -2.1]) {
+      const tooth = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.74, 0.22), toothMat)
+      tooth.position.set(2.22, ty, 0.06)
+      this.pivot.add(tooth)
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.66, 0.24), hazardMat)
+      cap.position.set(2.36, ty, 0.07)
+      this.pivot.add(cap)
+    }
+
+    // Large exposed interlocking spur gears on exterior seam (tooth-to-tooth meshing at x=0!)
+    this.gearTop = makeSpurGear(0.52, 12, 0.14, 0x9b7e48, 0.86)
+    this.gearTop.position.set(1.61, 2.95, 0.18)
+    this.pivot.add(this.gearTop)
+
+    this.gearPinion = makeSpurGear(0.32, 9, 0.14, 0xd9b355, 0.9)
+    this.gearPinion.position.set(0.84, 2.52, 0.18)
+    this.pivot.add(this.gearPinion)
+
+    this.gearBot = makeSpurGear(0.52, 12, 0.14, 0x6d7d8f, 0.86)
+    this.gearBot.position.set(1.61, -2.95, 0.18)
+    this.pivot.add(this.gearBot)
+
+    // Exterior hydraulic pipes, louvers, screws, and stencil decals
+    this.pivot.add(
+      makeHydraulicPipe(
+        [
+          new THREE.Vector3(0.24, 3.62, 0.14),
+          new THREE.Vector3(0.24, 2.3, 0.14),
+          new THREE.Vector3(0.52, 2.05, 0.14),
+        ],
+        0.044,
+        0x9c7246,
+      ),
+    )
+    this.pivot.add(
+      makeWireBundle(
+        [
+          new THREE.Vector3(0.24, -1.75, 0.13),
+          new THREE.Vector3(0.24, -2.65, 0.13),
+          new THREE.Vector3(1.02, -3.25, 0.13),
+        ],
+        [0xd9483b, 0xffc857, 0x3b82f6],
+        0.026,
+      ),
+    )
+    const extLouver = makeVentLouver(1.18, 0.56, 5)
+    extLouver.position.set(0.86, -2.35, 0.1)
+    this.pivot.add(extLouver)
+
+    addScrewRow(this.pivot, 0.24, 3.68, 1.88, 3.68, 0.095, 6, 0.028)
+    addScrewRow(this.pivot, 0.24, -3.68, 1.88, -3.68, 0.095, 6, 0.028)
+
+    const stencilTop = makeStencilDecal('SEALED // AUTH 01', 1.38, 0.24, '#ffd166')
+    stencilTop.position.set(0.86, 3.44, 0.095)
+    this.pivot.add(stencilTop)
+
+    const stencilBot = makeStencilDecal('CAUTION: GEAR LOCK', 1.48, 0.24, '#ff7b54')
+    stencilBot.position.set(0.86, -3.48, 0.095)
+    this.pivot.add(stencilBot)
+
     // Center seam LED indicator bar
     this.doorEdgeLed = new THREE.MeshStandardMaterial({
       color: 0x3a2810,
@@ -131,30 +218,149 @@ export class LeftDoor {
       emissiveIntensity: 1.1,
     })
     const seamLed = new THREE.Mesh(new THREE.BoxGeometry(0.06, 2.4, 0.06), this.doorEdgeLed)
-    seamLed.position.set(2.15, 0, 0.1)
+    seamLed.position.set(2.14, 0, 0.12)
     this.pivot.add(seamLed)
+  }
 
-    // Heavy 4-spoke steel Hatch Lock Handwheel centered on seam
-    this.lockWheelGroup = new THREE.Group()
-    this.lockWheelGroup.position.set(2.18, -0.08, 0.22)
-    const wheelMat = new THREE.MeshStandardMaterial({ color: 0xe63946, roughness: 0.34, metalness: 0.45 })
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.54, 0.065, 10, 28), wheelMat)
-    this.lockWheelGroup.add(rim)
-    const hub = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.18, 0.2, 0.18, 12),
-      new THREE.MeshStandardMaterial({ color: 0xd9b355, roughness: 0.28, metalness: 0.88 }),
+  private makeKeycapMesh(label: string, fg: string, bg: string): THREE.Mesh {
+    const c = document.createElement('canvas')
+    c.width = 128
+    c.height = 128
+    const ctx = c.getContext('2d')!
+    ctx.fillStyle = bg
+    ctx.fillRect(0, 0, 128, 128)
+    ctx.strokeStyle = fg
+    ctx.lineWidth = 6
+    ctx.strokeRect(5, 5, 118, 118)
+    ctx.fillStyle = fg
+    ctx.font = label.length > 1 ? 'bold 52px ui-monospace, monospace' : 'bold 68px ui-monospace, monospace'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillText(label, 64, 68)
+    const tex = new THREE.CanvasTexture(c)
+    tex.colorSpace = THREE.SRGBColorSpace
+    return new THREE.Mesh(
+      new THREE.PlaneGeometry(0.32, 0.28),
+      new THREE.MeshBasicMaterial({ map: tex }),
     )
-    hub.rotation.x = Math.PI / 2
-    this.lockWheelGroup.add(hub)
-    for (let i = 0; i < 4; i++) {
-      const spoke = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 1.02, 8), knuckleMat)
-      spoke.rotation.z = (i * Math.PI) / 2 + Math.PI / 4
-      this.lockWheelGroup.add(spoke)
-    }
-    this.pivot.add(this.lockWheelGroup)
+  }
 
-    // Exterior clickable area covering left blast door & wheel
-    return this.addHitBox(this.pivot, 'hatch-lock', 2.48, 7.6, 0.72, 1.24, 0, 0.2)
+  private buildPasscodeKeypad(): void {
+    const pad = new THREE.Group()
+    pad.position.set(1.0, 0.12, 0.11)
+
+    pad.add(makeBezelBox(1.58, 3.12, 0.16, 0x1b212a, 0x566475, this.metalTex, true))
+
+    const hdr = makePlate('01 // PASSCODE', 1.18, 0.2, '#ffd166', '#15120d')
+    hdr.position.set(-0.1, 1.38, 0.1)
+    pad.add(hdr)
+
+    const led = makeJeweledLed(0x3a2810, 0xffcf5c, 0.052)
+    led.group.position.set(0.6, 1.38, 0.11)
+    pad.add(led.group)
+    this.passcodeLedMat = led.mat
+
+    // Live LCD passcode screen
+    const lcdFrame = new THREE.Mesh(
+      new THREE.BoxGeometry(1.36, 0.72, 0.08),
+      new THREE.MeshStandardMaterial({ color: 0x0e1318, roughness: 0.65, metalness: 0.5 }),
+    )
+    lcdFrame.position.set(0, 0.88, 0.08)
+    pad.add(lcdFrame)
+
+    const lcdScreen = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.26, 0.62),
+      new THREE.MeshBasicMaterial({ map: this.passcodeDisplay.texture }),
+    )
+    lcdScreen.position.set(0, 0.88, 0.126)
+    pad.add(lcdScreen)
+
+    // Physical 3D beveled keycap grid (4x3) with crisp 128x128 square legends
+    const keyBaseMat = new THREE.MeshStandardMaterial({ color: 0x2d3744, roughness: 0.36, metalness: 0.72 })
+    const keyOkMat = new THREE.MeshStandardMaterial({ color: 0x244a38, roughness: 0.36, metalness: 0.65 })
+    const keyClrMat = new THREE.MeshStandardMaterial({ color: 0x54262a, roughness: 0.36, metalness: 0.65 })
+
+    KEYPAD_ROWS.forEach((row, rIdx) => {
+      const ky = 0.26 - rIdx * 0.42
+      row.forEach((key, cIdx) => {
+        const kx = -0.43 + cIdx * 0.43
+        const keyGrp = new THREE.Group()
+        keyGrp.position.set(kx, ky, 0.11)
+
+        const mat = key === 'OK' ? keyOkMat : key === 'C' ? keyClrMat : keyBaseMat
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.32, 0.1), mat)
+        keyGrp.add(cap)
+
+        const fg = key === 'OK' ? '#42ff88' : key === 'C' ? '#ff6b6b' : '#e6f2ff'
+        const bg = key === 'OK' ? '#122a1e' : key === 'C' ? '#2c1215' : '#1b222c'
+        const lbl = this.makeKeycapMesh(key, fg, bg)
+        lbl.position.z = 0.056
+        keyGrp.add(lbl)
+
+        this.addHitBox(keyGrp, `auth-key:${key}`, 0.42, 0.39, 0.4, 0, 0, 0.12)
+        pad.add(keyGrp)
+      })
+    })
+
+    const codeHint = makeStencilDecal('ACCESS CODE: 0428', 1.32, 0.19, '#38e8ff')
+    codeHint.position.set(0, -1.36, 0.1)
+    pad.add(codeHint)
+
+    this.pivot.add(pad)
+  }
+
+  private buildInteriorClutter(): void {
+    // Dense wiring bundles, hydraulic pipes, cooling louvers, screws & industrial stencils
+    this.innerGroup.add(
+      makeWireBundle(
+        [
+          new THREE.Vector3(-1.0, 3.65, 0.08),
+          new THREE.Vector3(-1.0, 1.45, 0.12),
+          new THREE.Vector3(-1.0, -1.15, 0.12),
+          new THREE.Vector3(-1.0, -3.65, 0.08),
+        ],
+        [0xe63946, 0xffd166, 0x38bdf8],
+        0.022,
+      ),
+    )
+
+    this.innerGroup.add(
+      makeHydraulicPipe(
+        [
+          new THREE.Vector3(1.0, 3.65, 0.09),
+          new THREE.Vector3(1.0, 1.45, 0.11),
+          new THREE.Vector3(1.0, -1.15, 0.11),
+          new THREE.Vector3(1.0, -3.65, 0.09),
+        ],
+        0.036,
+        0x9c7246,
+      ),
+    )
+
+    const topVent = makeVentLouver(1.16, 0.22, 3)
+    topVent.position.set(-0.36, 3.72, 0.05)
+    this.innerGroup.add(topVent)
+
+    const topTag = makeStencilDecal('UNIT-04 // L-WING', 0.72, 0.18, '#ffd166')
+    topTag.position.set(0.6, 3.72, 0.07)
+    this.innerGroup.add(topTag)
+
+    const midTag1 = makeStencilDecal('HIGH VOLTAGE // 400V', 1.05, 0.14, '#ff7b54')
+    midTag1.position.set(-0.4, 1.42, 0.08)
+    this.innerGroup.add(midTag1)
+
+    const midTag2 = makeStencilDecal('HYDR 3000 PSI', 0.86, 0.14, '#38e8ff')
+    midTag2.position.set(0.52, -1.12, 0.08)
+    this.innerGroup.add(midTag2)
+
+    const botVent = makeVentLouver(1.48, 0.16, 3)
+    botVent.position.set(0, -3.82, 0.05)
+    this.innerGroup.add(botVent)
+
+    addScrewRow(this.innerGroup, -0.92, 3.58, 0.92, 3.58, 0.075, 7, 0.024)
+    addScrewRow(this.innerGroup, -0.92, 1.38, 0.92, 1.38, 0.075, 7, 0.022)
+    addScrewRow(this.innerGroup, -0.92, -1.16, 0.92, -1.16, 0.075, 7, 0.022)
+    addScrewRow(this.innerGroup, -0.92, -3.76, 0.92, -3.76, 0.075, 7, 0.024)
   }
 
   private buildSwitchBank(): void {
@@ -463,11 +669,34 @@ export class LeftDoor {
 
   update(dt: number, state: Readonly<CockpitState>): void {
     const p = easeInOutCubic(state.hatch.progress)
-    // Open outward toward +Z and wrap cleanly around pilot at -150° (-2.62 rad)
-    this.pivot.rotation.y = THREE.MathUtils.lerp(0, -2.62, p)
-    this.lockWheelGroup.rotation.z = -state.hatch.wheelAngle
-    this.doorEdgeLed.emissive.setHex(state.hatch.open ? 0x39f27a : 0xffcf5c)
-    this.doorEdgeLed.emissiveIntensity = state.hatch.open ? 0.5 : 1.15 + Math.sin(performance.now() * 0.005) * 0.35
+    // Open outward toward +Z and wrap inward around seated pilot at -130° (-2.26 rad)
+    this.pivot.rotation.y = THREE.MathUtils.lerp(0, -2.26, p)
+
+    // Interlocking exterior gears spin during unlock & deployment
+    this.gearTop.rotation.z = state.hatch.gearAngle
+    this.gearBot.rotation.z = -state.hatch.gearAngle
+    this.gearPinion.rotation.z = -state.hatch.gearAngle * 1.333
+
+    this.doorEdgeLed.emissive.setHex(state.auth.allUnlocked || state.hatch.open ? 0x39f27a : 0xffcf5c)
+    this.doorEdgeLed.emissiveIntensity = state.hatch.open
+      ? 0.5
+      : 1.15 + Math.sin(performance.now() * 0.005) * 0.35
+
+    // Exterior Passcode LCD & status LED
+    const auth = state.auth
+    const key = `${auth.passcodeInput}|${auth.passcodeOk}|${auth.passcodeErrorTimer > 0}`
+    if (key !== this.lastPasscodeKey) {
+      this.lastPasscodeKey = key
+      this.passcodeDisplay.updatePasscodeDisplay(state)
+    }
+    this.passcodeLedMat.emissive.setHex(
+      auth.passcodeOk ? 0x39f27a : auth.passcodeErrorTimer > 0 ? 0xff3b3b : 0xffcf5c,
+    )
+    this.passcodeLedMat.emissiveIntensity = auth.passcodeOk
+      ? 2.0
+      : auth.passcodeErrorTimer > 0
+        ? 2.4
+        : 0.9 + Math.sin(performance.now() * 0.006) * 0.35
 
     const isDark = state.powerState === 'DARK'
 

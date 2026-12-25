@@ -1,4 +1,5 @@
 import {
+  AUTH_PASSCODE,
   CORES,
   CRANK_CHARGE_PER_RAD,
   CRANK_DECAY_ACTIVE,
@@ -17,6 +18,7 @@ import {
   PASSIVE_COOL_RATE,
   PRESSURE_TARGET_MAX,
   PRESSURE_TARGET_MIN,
+  RETINA_SCAN_SPEED,
   REVOLVER_CHAMBERS,
   SHIFT_ORDER,
   SWORD_CLAMP_SPEED,
@@ -80,6 +82,19 @@ export class CockpitEngine {
         open: false,
         progress: 0,
         wheelAngle: 0,
+        gearAngle: 0,
+      },
+      auth: {
+        passcodeInput: '',
+        passcodeOk: false,
+        passcodeErrorTimer: 0,
+        retinaScanning: false,
+        retinaProgress: 0,
+        retinaOk: false,
+        sigilInserted: false,
+        sigilProgress: 0,
+        sigilAngle: 0.65,
+        allUnlocked: false,
       },
       toggles: [false, false, false, false],
       safetyCoverOpen: false,
@@ -876,12 +891,120 @@ export class CockpitEngine {
     this.recomputeStatus()
   }
 
+  private checkAllUnlocked(): void {
+    const a = this.state.auth
+    const done = a.passcodeOk && a.retinaOk && a.sigilInserted
+    a.allUnlocked = done
+    if (done && !this.state.hatch.open) {
+      this.setHatchOpen(true)
+    }
+  }
+
+  pressAuthKey(digit: string): void {
+    const a = this.state.auth
+    if (a.passcodeOk) return
+    if (digit === 'C') {
+      a.passcodeInput = ''
+      a.passcodeErrorTimer = 0
+      this.emit({ type: 'AUTH_KEY', digit, input: '' })
+      this.recomputeStatus()
+      return
+    }
+    if (digit === 'OK') {
+      // Quick-fill next expected digit if user taps OK/AUTO
+      const nextIdx = a.passcodeInput.length
+      if (nextIdx < AUTH_PASSCODE.length) {
+        this.pressAuthKey(AUTH_PASSCODE[nextIdx])
+      }
+      return
+    }
+    if (a.passcodeInput.length >= AUTH_PASSCODE.length) {
+      a.passcodeInput = ''
+    }
+    a.passcodeInput += digit
+    this.emit({ type: 'AUTH_KEY', digit, input: a.passcodeInput })
+    if (a.passcodeInput.length === AUTH_PASSCODE.length) {
+      if (a.passcodeInput === AUTH_PASSCODE) {
+        a.passcodeOk = true
+        a.passcodeErrorTimer = 0
+        this.emit({ type: 'AUTH_PASS_OK' })
+        this.checkAllUnlocked()
+      } else {
+        a.passcodeErrorTimer = 0.75
+        a.passcodeInput = ''
+        this.emit({ type: 'AUTH_PASS_ERR' })
+      }
+    }
+    this.recomputeStatus()
+  }
+
+  startRetinaScan(): void {
+    const a = this.state.auth
+    if (a.retinaOk || a.retinaScanning) return
+    a.retinaScanning = true
+    a.retinaProgress = Math.max(a.retinaProgress, 0.05)
+    this.emit({ type: 'AUTH_RETINA_START' })
+    this.recomputeStatus()
+  }
+
+  insertSigil(): void {
+    const a = this.state.auth
+    if (a.sigilInserted) return
+    a.sigilInserted = true
+    this.emit({ type: 'AUTH_SIGIL_LOCK' })
+    this.checkAllUnlocked()
+    this.recomputeStatus()
+  }
+
+  unlockAllAuth(instant = false): void {
+    const a = this.state.auth
+    a.passcodeInput = AUTH_PASSCODE
+    a.passcodeOk = true
+    a.passcodeErrorTimer = 0
+    a.retinaScanning = false
+    a.retinaProgress = 1
+    a.retinaOk = true
+    a.sigilInserted = true
+    a.sigilProgress = 1
+    a.sigilAngle = 0
+    a.allUnlocked = true
+    this.setHatchOpen(true, instant)
+  }
+
+  resetAuth(): void {
+    const a = this.state.auth
+    a.passcodeInput = ''
+    a.passcodeOk = false
+    a.passcodeErrorTimer = 0
+    a.retinaScanning = false
+    a.retinaProgress = 0
+    a.retinaOk = false
+    a.sigilInserted = false
+    a.sigilProgress = 0
+    a.sigilAngle = 0.65
+    a.allUnlocked = false
+    this.setHatchOpen(false)
+  }
+
   setHatchOpen(open: boolean, instant = false): void {
     const changed = this.state.hatch.open !== open
+    if (open) {
+      const a = this.state.auth
+      a.passcodeInput = AUTH_PASSCODE
+      a.passcodeOk = true
+      a.retinaScanning = false
+      a.retinaProgress = 1
+      a.retinaOk = true
+      a.sigilInserted = true
+      a.sigilProgress = 1
+      a.sigilAngle = 0
+      a.allUnlocked = true
+    }
     this.state.hatch.open = open
     if (instant) {
       this.state.hatch.progress = open ? 1 : 0
       this.state.hatch.wheelAngle = open ? Math.PI * 1.5 : 0
+      this.state.hatch.gearAngle = open ? Math.PI * 2.5 : 0
     }
     if (changed) {
       this.emit({ type: open ? 'HATCH_OPEN' : 'HATCH_CLOSE' })
@@ -891,8 +1014,12 @@ export class CockpitEngine {
 
   toggleHatch(): boolean {
     const next = !this.state.hatch.open
-    this.setHatchOpen(next)
-    return next
+    if (!next) {
+      this.resetAuth()
+      return false
+    }
+    this.setHatchOpen(true)
+    return true
   }
 
   coldStartSequence(coreId: CoreId = 'aether'): void {
@@ -917,9 +1044,33 @@ export class CockpitEngine {
     const dt = clamp(rawDt, 0, 0.1)
     const s = this.state
 
-    // Clamshell blast door hatch smooth animation & lock handwheel spin
+    // 3-step auth animations (passcode error decay, retina scan sweep, geometric sigil lock)
+    const a = s.auth
+    if (a.passcodeErrorTimer > 0) {
+      a.passcodeErrorTimer = Math.max(0, a.passcodeErrorTimer - dt)
+    }
+    if (a.retinaScanning && !a.retinaOk) {
+      a.retinaProgress = clamp(a.retinaProgress + RETINA_SCAN_SPEED * dt, 0, 1)
+      if (a.retinaProgress >= 1) {
+        a.retinaScanning = false
+        a.retinaOk = true
+        this.emit({ type: 'AUTH_RETINA_OK' })
+        this.checkAllUnlocked()
+      }
+    }
+    const sigilTarget = a.sigilInserted ? 1 : 0
+    a.sigilProgress += clamp(sigilTarget - a.sigilProgress, -4.5 * dt, 4.5 * dt)
+    const sigilAngleTarget = a.sigilInserted ? 0 : 0.65
+    a.sigilAngle += (sigilAngleTarget - a.sigilAngle) * Math.min(1, dt * 8)
+
+    // Interlocking blast door smooth animation, lock wheel & meshing gears
     const hatchTarget = s.hatch.open ? 1 : 0
+    const prevProg = s.hatch.progress
     s.hatch.progress += clamp(hatchTarget - s.hatch.progress, -HATCH_SPEED * dt, HATCH_SPEED * dt)
+    const deltaProg = s.hatch.progress - prevProg
+    if (Math.abs(deltaProg) > 0.0001) {
+      s.hatch.gearAngle += deltaProg * Math.PI * 3.5
+    }
     const wheelTarget = s.hatch.open ? Math.PI * 1.5 : 0
     s.hatch.wheelAngle += (wheelTarget - s.hatch.wheelAngle) * Math.min(1, dt * 6.5)
 
@@ -1184,7 +1335,17 @@ export class CockpitEngine {
 
     // Concise Japanese guide hint for current step
     if (!s.hatch.open) {
-      s.guideHint = '中央ロックをタップして観音開きコックピットを展開！'
+      if (!s.auth.passcodeOk) {
+        s.guideHint = `封印解除 ① パスコード「${AUTH_PASSCODE}」を入力（現在 ${s.auth.passcodeInput.padEnd(4, '_')}）`
+      } else if (!s.auth.retinaOk) {
+        s.guideHint = s.auth.retinaScanning
+          ? '封印解除 ② 角膜スキャン中…'
+          : '封印解除 ② 右上の光学レンズをタップして角膜認証！'
+      } else if (!s.auth.sigilInserted) {
+        s.guideHint = '封印解除 ③ 幾何学紋章をタップしてはめ込むと扉が展開！'
+      } else {
+        s.guideHint = '全認証クリア！歯車展開中…'
+      }
     } else if (s.powerState === 'FAULT') {
       if (s.maintenance.fusePulled) {
         s.guideHint = '復旧: ヒューズ端子をタップして予備ヒューズを装填'

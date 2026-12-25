@@ -33,12 +33,19 @@ export class CockpitInteraction {
   private scene: CockpitScene
   private engine: CockpitEngine
   private onFirstGesture: () => void
+  private onDeckChange?: () => void
   private el: HTMLElement
 
-  constructor(scene: CockpitScene, engine: CockpitEngine, onFirstGesture: () => void) {
+  constructor(
+    scene: CockpitScene,
+    engine: CockpitEngine,
+    onFirstGesture: () => void,
+    onDeckChange?: () => void,
+  ) {
     this.scene = scene
     this.engine = engine
     this.onFirstGesture = onFirstGesture
+    this.onDeckChange = onDeckChange
     this.el = scene.renderer.domElement
 
     this.el.addEventListener('pointerdown', this.onDown)
@@ -56,15 +63,15 @@ export class CockpitInteraction {
     if (hits.length === 0) return null
 
     const hatchProgress = this.engine.getState().hatch.progress
-    // When hatch is closed (<0.45), ONLY exterior 'hatch-lock' responds.
-    // When open (>=0.45), IGNORE exterior 'hatch-lock' hitboxes!
+    // When hatch is closed (<0.45), ONLY exterior 'auth-*' controls respond.
+    // When open (>=0.45), IGNORE exterior 'auth-*' hitboxes!
     for (const h of hits) {
       const id = h.object.userData.controlId
       if (typeof id !== 'string') continue
       if (hatchProgress < 0.45) {
-        if (id === 'hatch-lock') return { id, point: h.point }
+        if (id.startsWith('auth-')) return { id, point: h.point }
       } else {
-        if (id !== 'hatch-lock') return { id, point: h.point }
+        if (!id.startsWith('auth-')) return { id, point: h.point }
       }
     }
     return null
@@ -102,7 +109,22 @@ export class CockpitInteraction {
   private onDown = (e: PointerEvent): void => {
     this.onFirstGesture()
     const hit = this.hitResult(e.clientX, e.clientY)
-    if (!hit) return
+    if (!hit) {
+      // Allow horizontal swipe on empty canvas to turn pilot head left/center/right
+      if (this.engine.getState().hatch.open && !this.scene.isWide()) {
+        this.pointers.set(e.pointerId, {
+          controlId: 'camera-pan',
+          startX: e.clientX,
+          startY: e.clientY,
+          lastX: e.clientX,
+          lastY: e.clientY,
+          movedDist: 0,
+          initialVal: 0,
+          swipedToggles: new Set<number>(),
+        })
+      }
+      return
+    }
     const controlId = hit.id
 
     e.preventDefault()
@@ -112,8 +134,16 @@ export class CockpitInteraction {
       // Ignore synthetic events
     }
 
-    if (controlId === 'hatch-lock') {
-      this.engine.setHatchOpen(true)
+    if (controlId.startsWith('auth-key:')) {
+      this.engine.pressAuthKey(controlId.slice(9))
+      return
+    }
+    if (controlId === 'auth-retina') {
+      this.engine.startRetinaScan()
+      return
+    }
+    if (controlId === 'auth-sigil') {
+      this.engine.insertSigil()
       return
     }
 
@@ -240,6 +270,20 @@ export class CockpitInteraction {
     this.pointers.delete(e.pointerId)
 
     const isTap = p.movedDist < 16
+
+    if (p.controlId === 'camera-pan') {
+      const dx = e.clientX - p.startX
+      if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(e.clientY - p.startY) * 1.1) {
+        const cur = this.scene.getDeck()
+        if (dx > 0) {
+          this.scene.setDeck(cur === 'right' ? 'center' : 'left')
+        } else {
+          this.scene.setDeck(cur === 'left' ? 'center' : 'right')
+        }
+        this.onDeckChange?.()
+      }
+      return
+    }
 
     if (p.controlId.startsWith('core-rack:')) {
       const coreId = p.controlId.split(':')[1] as CoreId
