@@ -17,6 +17,7 @@ import {
   makeJeweledLed,
   makePlate,
 } from './parts.ts'
+import { makeSculptedPatchJack } from './sculpted.ts'
 import {
   DynamicDisplay,
   makeDialScaleTexture,
@@ -80,10 +81,17 @@ export class LeftDoor {
   private shiftLights: THREE.MeshStandardMaterial[] = []
   private gearLeds = new Map<GearPosition, THREE.MeshStandardMaterial>()
 
-  // Star Wars Wrap-Around Left Extension Wing (8 backlit aux buttons + 3 power distribution faders)
+  // Star Wars Wrap-Around Left Extension Wing (6-socket patch-bay with 3 braided cables + 3 power distribution faders)
   private extPivot = new THREE.Group()
-  private auxBtnMats: THREE.MeshStandardMaterial[] = []
-  private auxBtnMeshes: THREE.Mesh[] = []
+  private patchJacks: Array<{
+    ringMat: THREE.MeshStandardMaterial
+    plugGroup: THREE.Group
+    plugMat: THREE.MeshStandardMaterial
+  }> = []
+  private patchJackPos: THREE.Vector3[] = []
+  private patchCableGroup = new THREE.Group()
+  private patchCableMeshes: THREE.Mesh[] = []
+  private lastPatchKey = ''
   private powerFaderCarriages: THREE.Group[] = []
   private powerFaderLedMats: THREE.MeshStandardMaterial[] = []
 
@@ -694,35 +702,57 @@ export class LeftDoor {
     const backSlab = makeBezelBox(1.72, 7.56, 0.16, 0x202731, 0x4e5c6d, this.metalTex, true)
     panel.add(backSlab)
 
-    // Upper Bay: 8-Button Star Wars Backlit Push-Button Matrix (aux-btn:6..13)
+    // Upper Bay: 6-Socket Industrial Patch-Bay Matrix with 3 Interactive Hanging Braided Cables!
     const matBay = new THREE.Group()
     matBay.position.set(0, 2.26, 0.1)
     matBay.add(makeBezelBox(1.52, 2.48, 0.12, 0x1a2029, 0x4b5a6c, this.metalTex, true))
-    const matHdr = makePlate('AUX MATRIX', 1.24, 0.2, '#38e8ff', '#0d151d')
+    const matHdr = makePlate('PATCH MATRIX // 400V', 1.32, 0.2, '#ffd166', '#16130d')
     matHdr.position.set(0, 1.04, 0.08)
     matBay.add(matHdr)
 
-    const btnColors = [0xff444f, 0xffcf5c, 0x38e8ff, 0xf2f7fc, 0xff8c2b, 0x39f27a, 0x38e8ff, 0xff444f]
-    for (let i = 0; i < 8; i++) {
-      const col = i % 2
-      const row = Math.floor(i / 2)
-      const bx = col === 0 ? -0.34 : 0.34
-      const by = 0.62 - row * 0.48
-      const m = new THREE.MeshStandardMaterial({
-        color: 0x202832,
-        emissive: btnColors[i],
-        emissiveIntensity: 0.2,
-        roughness: 0.24,
-        metalness: 0.18,
+    const jackLabels = ['A1', 'A2', 'A3', 'B1', 'B2', 'B3']
+    for (let i = 0; i < 6; i++) {
+      const col = i < 3 ? 0 : 1
+      const row = i % 3
+      const bx = col === 0 ? -0.42 : 0.42
+      const by = 0.56 - row * 0.56
+      const jack = makeSculptedPatchJack(jackLabels[i])
+      jack.group.position.set(bx, by, 0.06)
+      matBay.add(jack.group)
+      this.patchJacks.push({
+        ringMat: jack.ringMat,
+        plugGroup: jack.plugGroup,
+        plugMat: jack.plugMat,
       })
-      this.auxBtnMats.push(m)
-      const btn = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.34, 0.14), m)
-      btn.position.set(bx, by, 0.11)
-      addPanelEdges(btn, 0x070a0f, 0.7)
-      matBay.add(btn)
-      this.auxBtnMeshes.push(btn)
-      this.addHitBox(matBay, `aux-btn:${6 + i}`, 0.66, 0.46, 0.5, bx, by, 0.2)
+      this.patchJackPos.push(new THREE.Vector3(bx, by, 0.42))
+      this.addHitBox(matBay, `patch-jack:${i}`, 0.56, 0.52, 0.58, bx, by, 0.22)
     }
+
+    const patchNote = makeStencilDecal('TAP OR DRAG JACK TO REPATCH', 1.34, 0.14, '#38e8ff')
+    patchNote.position.set(0, -1.02, 0.08)
+    matBay.add(patchNote)
+
+    // Pre-allocate 3 braided cable meshes (TubeGeometry rebuilt only when endpoints/holding change)
+    this.patchCableGroup = new THREE.Group()
+    const cableColors = [0xe63946, 0xffcf5c, 0x22e5ff]
+    for (let c = 0; c < 3; c++) {
+      const dummyCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-0.42, 0.56 - c * 0.56, 0.42),
+        new THREE.Vector3(0, 0.24 - c * 0.56, 0.72),
+        new THREE.Vector3(0.42, 0.56 - c * 0.56, 0.42),
+      ])
+      const mesh = new THREE.Mesh(
+        new THREE.TubeGeometry(dummyCurve, 18, 0.036, 8, false),
+        new THREE.MeshStandardMaterial({
+          color: cableColors[c],
+          roughness: 0.72,
+          metalness: 0.18,
+        }),
+      )
+      this.patchCableMeshes.push(mesh)
+      this.patchCableGroup.add(mesh)
+    }
+    matBay.add(this.patchCableGroup)
     panel.add(matBay)
 
     // Middle Bay: 3-Channel Starfighter Energy Distribution Vertical Faders (ENG / WPN / SHD)
@@ -803,13 +833,101 @@ export class LeftDoor {
     this.extPivot.visible = state.hatch.progress > 0.34
     this.extPivot.rotation.y = THREE.MathUtils.lerp(1.4, 0.46, p)
 
-    // Update 8 backlit tactical push-buttons (indices 6..13) & 3 energy distribution faders
+    // Update 6-socket Patch-Bay jacks & 3 dynamic sagging braided cables (rebuild only on state change!)
     const isDarkAux = state.powerState === 'DARK'
-    for (let i = 0; i < 8; i++) {
-      const active = state.auxButtons[6 + i]
-      this.auxBtnMats[i].emissiveIntensity = isDarkAux ? 0.06 : active ? 1.75 : 0.18
-      this.auxBtnMeshes[i].position.z = active ? 0.085 : 0.115
+    const pb = state.patchBay
+    const holdKey = pb.holding ? `${pb.holding.cableId}:${pb.holding.end}:${pb.holding.originJack}` : 'none'
+    const patchKey = `${pb.cables.map((c) => `${c.from}-${c.to}`).join('|')}|${holdKey}`
+
+    // Reset jack states and apply plugged/held visuals
+    for (let i = 0; i < this.patchJacks.length; i++) {
+      const jk = this.patchJacks[i]
+      jk.plugGroup.visible = false
+      jk.ringMat.emissive.setHex(pb.holding ? 0xffcf5c : 0x22e5ff)
+      jk.ringMat.emissiveIntensity = isDarkAux ? 0.08 : pb.holding ? 1.15 : 0.32
     }
+    for (const c of pb.cables) {
+      const isHeldFrom = pb.holding?.cableId === c.id && pb.holding.end === 'from'
+      const isHeldTo = pb.holding?.cableId === c.id && pb.holding.end === 'to'
+      if (!isHeldFrom && this.patchJacks[c.from]) {
+        const j = this.patchJacks[c.from]
+        j.plugGroup.visible = true
+        j.plugGroup.position.z = 0.06
+        j.plugMat.color.setHex(c.color)
+        j.ringMat.emissive.setHex(c.color)
+        j.ringMat.emissiveIntensity = isDarkAux ? 0.1 : 1.15
+      } else if (isHeldFrom && this.patchJacks[c.from]) {
+        const j = this.patchJacks[c.from]
+        j.plugGroup.visible = true
+        j.plugGroup.position.z = 0.24
+        j.plugMat.color.setHex(c.color)
+        j.ringMat.emissive.setHex(0xffffff)
+        j.ringMat.emissiveIntensity = 1.8
+      }
+      if (!isHeldTo && this.patchJacks[c.to]) {
+        const j = this.patchJacks[c.to]
+        j.plugGroup.visible = true
+        j.plugGroup.position.z = 0.06
+        j.plugMat.color.setHex(c.color)
+        j.ringMat.emissive.setHex(c.color)
+        j.ringMat.emissiveIntensity = isDarkAux ? 0.1 : 1.15
+      } else if (isHeldTo && this.patchJacks[c.to]) {
+        const j = this.patchJacks[c.to]
+        j.plugGroup.visible = true
+        j.plugGroup.position.z = 0.24
+        j.plugMat.color.setHex(c.color)
+        j.ringMat.emissive.setHex(0xffffff)
+        j.ringMat.emissiveIntensity = 1.8
+      }
+    }
+
+    if (patchKey !== this.lastPatchKey) {
+      this.lastPatchKey = patchKey
+      for (let i = 0; i < pb.cables.length; i++) {
+        const c = pb.cables[i]
+        const mesh = this.patchCableMeshes[i]
+        if (!mesh) continue
+        const pFrom = this.patchJackPos[c.from].clone()
+        const pTo = this.patchJackPos[c.to].clone()
+        const isHeldFrom = pb.holding?.cableId === c.id && pb.holding.end === 'from'
+        const isHeldTo = pb.holding?.cableId === c.id && pb.holding.end === 'to'
+        let curve: THREE.CatmullRomCurve3
+        if (isHeldFrom) {
+          // Dangle loosely outward & downward within bezel bounds
+          const cx = THREE.MathUtils.clamp(pFrom.x * 0.55, -0.5, 0.5)
+          curve = new THREE.CatmullRomCurve3([
+            pTo,
+            new THREE.Vector3(THREE.MathUtils.clamp(pTo.x * 0.72, -0.5, 0.5), pTo.y - 0.12, 0.56),
+            new THREE.Vector3(cx, pFrom.y - 0.28, 0.62),
+            new THREE.Vector3(THREE.MathUtils.clamp(pFrom.x * 0.42, -0.5, 0.5), pFrom.y - 0.52, 0.58),
+          ])
+        } else if (isHeldTo) {
+          const cx = THREE.MathUtils.clamp(pTo.x * 0.55, -0.5, 0.5)
+          curve = new THREE.CatmullRomCurve3([
+            pFrom,
+            new THREE.Vector3(THREE.MathUtils.clamp(pFrom.x * 0.72, -0.5, 0.5), pFrom.y - 0.12, 0.56),
+            new THREE.Vector3(cx, pTo.y - 0.28, 0.62),
+            new THREE.Vector3(THREE.MathUtils.clamp(pTo.x * 0.42, -0.5, 0.5), pTo.y - 0.52, 0.58),
+          ])
+        } else {
+          const midX = THREE.MathUtils.clamp((pFrom.x + pTo.x) * 0.5, -0.5, 0.5)
+          const dist = Math.hypot(pTo.x - pFrom.x, pTo.y - pFrom.y)
+          const sagY = Math.min(pFrom.y, pTo.y) - 0.16 - dist * 0.1
+          const bowZ = 0.48 + (c.id % 3) * 0.05
+          curve = new THREE.CatmullRomCurve3([
+            pFrom,
+            new THREE.Vector3(THREE.MathUtils.clamp(pFrom.x * 0.8 + midX * 0.2, -0.5, 0.5), pFrom.y - 0.06, bowZ),
+            new THREE.Vector3(midX, sagY, bowZ + 0.06),
+            new THREE.Vector3(THREE.MathUtils.clamp(pTo.x * 0.8 + midX * 0.2, -0.5, 0.5), pTo.y - 0.06, bowZ),
+            pTo,
+          ])
+        }
+        const oldGeo = mesh.geometry
+        mesh.geometry = new THREE.TubeGeometry(curve, 18, 0.036, 8, false)
+        oldGeo.dispose()
+      }
+    }
+
     for (let i = 0; i < 3; i++) {
       const v = state.powerDist[i]
       this.powerFaderCarriages[i].position.y = -0.48 + v * 1.08
@@ -844,11 +962,11 @@ export class LeftDoor {
 
     const isDark = state.powerState === 'DARK'
 
-    // 4-gang toggles
+    // 4-gang toggles (weighted mechanical snap)
     for (let i = 0; i < 4; i++) {
       const on = state.toggles[i]
       const targetRot = on ? -0.58 : 0.58
-      this.togglePivots[i].rotation.x += (targetRot - this.togglePivots[i].rotation.x) * Math.min(1, dt * 16)
+      this.togglePivots[i].rotation.x += (targetRot - this.togglePivots[i].rotation.x) * Math.min(1, dt * 9.5)
       this.toggleLeds[i].emissiveIntensity = on ? 1.9 : 0.08
     }
 

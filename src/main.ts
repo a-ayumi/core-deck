@@ -20,6 +20,8 @@ const eventToast = document.getElementById('event-toast')!
 const btnHatch = document.getElementById('btn-hatch') as HTMLButtonElement
 const btnZoomOut = document.getElementById('btn-zoom-out') as HTMLButtonElement
 const btnZoomIn = document.getElementById('btn-zoom-in') as HTMLButtonElement
+const btnCamUp = document.getElementById('btn-cam-up') as HTMLButtonElement
+const btnCamDown = document.getElementById('btn-cam-down') as HTMLButtonElement
 const btnCamReset = document.getElementById('btn-cam-reset') as HTMLButtonElement
 const btnSfx = document.getElementById('btn-sfx') as HTMLButtonElement
 const btnVib = document.getElementById('btn-vib') as HTMLButtonElement
@@ -83,6 +85,14 @@ function eventLabel(ev: CockpitEvent): string | null {
       return `RUDDER BOOST (${ev.side})`
     case 'HYPERDRIVE':
       return ev.engaged ? 'HYPERDRIVE ENGAGED // JUMP!' : 'SUBLIGHT CRUISE'
+    case 'OVERHEAD_PLUG':
+      return `${['MAIN', 'NAV', 'AUX'][ev.index] ?? 'PWR'} PLUG ${ev.plugged ? 'SEATED' : 'PULLED'}`
+    case 'PATCH_UNPLUG':
+      return `CABLE ${ev.cableId + 1} UNPLUGGED`
+    case 'PATCH_PLUG':
+      return `PATCHED ${['A1', 'A2', 'A3', 'B1', 'B2', 'B3'][ev.from]} ↔ ${['A1', 'A2', 'A3', 'B1', 'B2', 'B3'][ev.to]}`
+    case 'YOKE_FIRE':
+      return `YOKE BEAM (${ev.side}) FIRED!`
     case 'CANNON_FIRE':
       return `${ev.mode.toUpperCase()} CANNON FIRED!`
     case 'HATCH_OPEN':
@@ -213,6 +223,16 @@ btnZoomIn.addEventListener('click', () => {
   scene.zoomCamera(0.85)
 })
 
+btnCamUp.addEventListener('click', () => {
+  sound.unlock()
+  scene.elevateCamera(0.55)
+})
+
+btnCamDown.addEventListener('click', () => {
+  sound.unlock()
+  scene.elevateCamera(-0.55)
+})
+
 btnCamReset.addEventListener('click', () => {
   sound.unlock()
   scene.resetCamera()
@@ -299,15 +319,15 @@ function syncHud(state: Readonly<CockpitState>): void {
   if (state.hatch.open) {
     const deck = scene.getDeck()
     if (deck === 'up') {
-      hintText = '天井: リミッター栓・HYPERDRIVE ｜ ドラッグで自由視点・ピンチ/±でズーム'
+      hintText = '天井: 電源プラグ抜差・リミッター栓・HYPERDRIVE ｜ ▲▼/2本指で上下移動'
     } else if (deck === 'down') {
-      hintText = '足元: ラダーペダル・複式スロットル ｜ ドラッグで自由視点・ピンチ/±でズーム'
+      hintText = '足元: 中央操縦桿＆親指赤ビーム(L/R)・ペダル ｜ ▲▼/2本指で上下移動'
     } else if (deck === 'left') {
-      hintText = '左翼: トグル・IGN・調律・Hゲート5MT・配分フェーダー ｜ ドラッグで自由視点'
+      hintText = '左翼: パッチ配線抜差・Hゲート5MT・配分フェーダー ｜ ▲▼/2本指で上下移動'
     } else if (deck === 'right') {
-      hintText = '右翼: 剣・リボルバー(弾くと高速回転)・レーザー ｜ ドラッグで自由視点'
+      hintText = '右翼: 剣・リボルバー(弾くと高速回転)・レーザー ｜ ▲▼/2本指で上下移動'
     } else {
-      hintText = `${state.guideHint} ｜ ドラッグで自由視点・ピンチ/±でズーム`
+      hintText = `${state.guideHint} ｜ ドラッグ視点・▲▼/2本指上下・ピンチ/±ズーム`
     }
   }
   if (guideStrip.textContent !== hintText) {
@@ -364,8 +384,9 @@ declare global {
       resetAuth: () => void
       setDeck: (deck: DeckView, instant?: boolean) => void
       getDeck: () => DeckView
-      setCameraView: (yaw: number, pitch: number, zoom?: number, instant?: boolean) => void
-      getCameraView: () => { yaw: number; pitch: number; zoom: number }
+      setCameraView: (yaw: number, pitch: number, zoom?: number, instant?: boolean, elev?: number) => void
+      getCameraView: () => { yaw: number; pitch: number; zoom: number; elev: number }
+      elevateCamera: (dElev: number) => void
       zoomCamera: (multiplier: number) => void
       resetCamera: (instant?: boolean) => void
       toggle: (idx: number, val?: boolean) => void
@@ -398,9 +419,13 @@ declare global {
       toggleCable: () => boolean
       interactLimiter: () => void
       flipOverheadToggle: (idx: number) => void
+      toggleOverheadPlug: (idx: number) => void
+      interactPatchJack: (jackIdx: number) => void
+      connectPatchJacks: (fromJack: number, toJack: number) => void
+      setYoke: (pitch: number, roll: number) => void
+      fireYoke: (side: 'L' | 'R') => void
       pressPedal: (side: 'L' | 'R') => void
       toggleHyperdrive: () => void
-      pressAuxButton: (idx: number) => void
       fireCannon: () => void
       shutdown: (repairGlass?: boolean) => void
     }
@@ -485,12 +510,16 @@ window.__coreDeck = {
     syncHud(engine.getState())
   },
   getDeck: () => scene.getDeck(),
-  setCameraView: (yaw: number, pitch: number, zoom?: number, instant = true) => {
-    scene.setCameraView(yaw, pitch, zoom, instant)
+  setCameraView: (yaw: number, pitch: number, zoom?: number, instant = true, elev?: number) => {
+    scene.setCameraView(yaw, pitch, zoom, instant, elev)
     scene.update(0.016, engine.getState())
     syncHud(engine.getState())
   },
   getCameraView: () => scene.getCameraView(),
+  elevateCamera: (dElev: number) => {
+    scene.elevateCamera(dElev)
+    scene.update(0.016, engine.getState())
+  },
   zoomCamera: (multiplier: number) => {
     scene.zoomCamera(multiplier)
     scene.update(0.016, engine.getState())
@@ -533,9 +562,13 @@ window.__coreDeck = {
   toggleCable: () => engine.toggleCable(),
   interactLimiter: () => engine.interactLimiter(),
   flipOverheadToggle: (idx: number) => engine.flipOverheadToggle(idx),
+  toggleOverheadPlug: (idx: number) => engine.toggleOverheadPlug(idx),
+  interactPatchJack: (jackIdx: number) => engine.interactPatchJack(jackIdx),
+  connectPatchJacks: (fromJack: number, toJack: number) => engine.connectPatchJacks(fromJack, toJack),
+  setYoke: (pitch: number, roll: number) => engine.setYokeDrag(pitch, roll),
+  fireYoke: (side: 'L' | 'R') => engine.fireYoke(side),
   pressPedal: (side: 'L' | 'R') => engine.pressPedal(side),
   toggleHyperdrive: () => engine.toggleHyperdrive(),
-  pressAuxButton: (idx: number) => engine.pressAuxButton(idx),
   fireCannon: () => engine.fireCannon(),
   shutdown: (repairGlass = false) => engine.shutdown(repairGlass),
 }

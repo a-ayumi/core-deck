@@ -30,6 +30,7 @@ const IMMEDIATE_DRAG_EXACT = new Set([
   'revolver-cylinder',
   'visor',
   'vent',
+  'yoke-stick',
 ])
 
 function isImmediateDragControl(id: string): boolean {
@@ -38,8 +39,13 @@ function isImmediateDragControl(id: string): boolean {
     id.startsWith('throttle:') ||
     id.startsWith('power-dist:') ||
     id.startsWith('overhead-knob:') ||
-    id.startsWith('toggle:')
+    id.startsWith('toggle:') ||
+    id.startsWith('patch-jack:')
   )
+}
+
+function isIndependentMultiTouch(id: string): boolean {
+  return id.startsWith('yoke-fire:') || id.startsWith('throttle:')
 }
 
 function resolveGearFromLocalPoint(lx: number, ly: number): GearPosition {
@@ -96,6 +102,10 @@ export class CockpitInteraction {
     e.preventDefault()
     this.onFirstGesture()
     if (e.deltaY === 0) return
+    if (e.shiftKey) {
+      this.scene.elevateCamera(-Math.sign(e.deltaY) * 0.28)
+      return
+    }
     this.scene.zoomCamera(1 + Math.sign(e.deltaY) * 0.09)
   }
 
@@ -110,16 +120,19 @@ export class CockpitInteraction {
     const hatchProgress = this.engine.getState().hatch.progress
     // When hatch is closed (<0.45), ONLY exterior 'auth-*' controls respond.
     // When open (>=0.45), IGNORE exterior 'auth-*' hitboxes!
+    let firstValid: { id: string; point: THREE.Vector3 } | null = null
     for (const h of hits) {
       const id = h.object.userData.controlId
       if (typeof id !== 'string') continue
       if (hatchProgress < 0.45) {
         if (id.startsWith('auth-')) return { id, point: h.point }
-      } else {
-        if (!id.startsWith('auth-')) return { id, point: h.point }
+      } else if (!id.startsWith('auth-')) {
+        // Always prioritize thumb-fire buttons over flight stick body so rapid shots never miss!
+        if (id === 'yoke-fire:L' || id === 'yoke-fire:R') return { id, point: h.point }
+        if (!firstValid) firstValid = { id, point: h.point }
       }
     }
-    return null
+    return firstValid
   }
 
   private hitTest(clientX: number, clientY: number): string | null {
@@ -159,7 +172,6 @@ export class CockpitInteraction {
     this.lastPinchDist = Math.max(12, Math.hypot(p2.lastX - p1.lastX, p2.lastY - p1.lastY))
     this.lastPinchMidX = (p1.lastX + p2.lastX) * 0.5
     this.lastPinchMidY = (p1.lastY + p2.lastY) * 0.5
-    // Cancel pending taps when entering 2-finger pinch/pan
     for (const p of arr) {
       p.pendingTap = false
       p.controlId = 'camera-look'
@@ -183,8 +195,8 @@ export class CockpitInteraction {
     const s = this.engine.getState()
     if (controlId.startsWith('overhead-toggle:')) {
       this.engine.flipOverheadToggle(Number(controlId.split(':')[1]))
-    } else if (controlId.startsWith('aux-btn:')) {
-      this.engine.pressAuxButton(Number(controlId.split(':')[1]))
+    } else if (controlId.startsWith('overhead-plug:')) {
+      this.engine.toggleOverheadPlug(Number(controlId.split(':')[1]))
     } else if (controlId.startsWith('weapon-toggle:')) {
       this.engine.flipWeaponToggle(Number(controlId.split(':')[1]))
     } else if (controlId === 'cannon-fire') {
@@ -238,7 +250,7 @@ export class CockpitInteraction {
     }
 
     const now = performance.now()
-    // Non-left mouse button always pans the free camera
+    // Non-left mouse button always pans/elevates the free camera
     if (e.pointerType === 'mouse' && e.button !== 0) {
       this.pointers.set(e.pointerId, {
         controlId: 'camera-look',
@@ -256,28 +268,37 @@ export class CockpitInteraction {
       return
     }
 
-    // Second finger starts pinch-zoom + 2-finger pan anywhere
+    const hit = this.hitResult(e.clientX, e.clientY)
+
+    // Allow dual-thumb firing (yoke-fire:L/R) & twin throttles independently without triggering pinch-pan!
     if (this.pointers.size >= 1) {
-      this.pointers.set(e.pointerId, {
-        controlId: 'camera-look',
-        startX: e.clientX,
-        startY: e.clientY,
-        lastX: e.clientX,
-        lastY: e.clientY,
-        lastTime: now,
-        movedDist: 0,
-        initialVal: 0,
-        pendingTap: false,
-        spinVelEma: 0,
-        swipedToggles: new Set<number>(),
-      })
-      if (this.pointers.size === 2) {
-        this.initPinchFromActivePointers()
+      const existing = Array.from(this.pointers.values())
+      const allowMulti =
+        hit !== null &&
+        isIndependentMultiTouch(hit.id) &&
+        existing.every((ep) => isIndependentMultiTouch(ep.controlId))
+
+      if (!allowMulti) {
+        this.pointers.set(e.pointerId, {
+          controlId: 'camera-look',
+          startX: e.clientX,
+          startY: e.clientY,
+          lastX: e.clientX,
+          lastY: e.clientY,
+          lastTime: now,
+          movedDist: 0,
+          initialVal: 0,
+          pendingTap: false,
+          spinVelEma: 0,
+          swipedToggles: new Set<number>(),
+        })
+        if (this.pointers.size === 2) {
+          this.initPinchFromActivePointers()
+        }
+        return
       }
-      return
     }
 
-    const hit = this.hitResult(e.clientX, e.clientY)
     if (!hit) {
       this.pointers.set(e.pointerId, {
         controlId: 'camera-look',
@@ -296,6 +317,26 @@ export class CockpitInteraction {
     }
 
     const controlId = hit.id
+
+    // Instant thumb-trigger firing on Starfighter Flight Yoke!
+    if (controlId === 'yoke-fire:L' || controlId === 'yoke-fire:R') {
+      this.engine.fireYoke(controlId === 'yoke-fire:L' ? 'L' : 'R')
+      this.pointers.set(e.pointerId, {
+        controlId,
+        startX: e.clientX,
+        startY: e.clientY,
+        lastX: e.clientX,
+        lastY: e.clientY,
+        lastTime: now,
+        movedDist: 0,
+        initialVal: 0,
+        pendingTap: false,
+        spinVelEma: 0,
+        swipedToggles: new Set<number>(),
+      })
+      return
+    }
+
     const s = this.engine.getState()
     let initialVal = 0
     if (controlId === 'throttle:L') initialVal = s.throttleL
@@ -316,7 +357,6 @@ export class CockpitInteraction {
       this.engine.flipToggle(idx)
       swipedToggles.add(idx)
     } else if (!isImmediateDragControl(controlId) && !controlId.startsWith('core-rack:')) {
-      // Deferred tap: if user drags > 11px, seamlessly converts to camera-look!
       pendingTap = true
     }
 
@@ -348,7 +388,7 @@ export class CockpitInteraction {
     p.lastTime = now
     p.movedDist += Math.hypot(dx, dy)
 
-    // 2-finger pinch-zoom + 2-finger pan
+    // 2-finger pinch-zoom + horizontal yaw pan + vertical camera elevation!
     if (this.pinchActive && this.pointers.size >= 2) {
       const arr = Array.from(this.pointers.values())
       const p1 = arr[0]
@@ -363,7 +403,8 @@ export class CockpitInteraction {
       this.lastPinchMidX = midX
       this.lastPinchMidY = midY
       this.scene.zoomCamera(ratio)
-      this.scene.panCamera(-mdx * 0.0028, mdy * 0.0028, false)
+      this.scene.panCamera(-mdx * 0.0028, 0, false)
+      this.scene.elevateCamera(mdy * 0.011)
       this.onDeckChange?.()
       return
     }
@@ -375,7 +416,12 @@ export class CockpitInteraction {
     }
 
     if (p.controlId === 'camera-look') {
-      this.scene.panCamera(-dx * 0.0032, dy * 0.0032, true)
+      if (e.shiftKey) {
+        this.scene.panCamera(-dx * 0.0032, 0, false)
+        this.scene.elevateCamera(dy * 0.012)
+      } else {
+        this.scene.panCamera(-dx * 0.0032, dy * 0.0032, true)
+      }
       this.onDeckChange?.()
       return
     }
@@ -393,6 +439,21 @@ export class CockpitInteraction {
           this.engine.flipToggle(idx)
         }
       }
+    } else if (p.controlId.startsWith('patch-jack:')) {
+      // Allow dragging cleanly from jack to jack; fall back to camera-look only if pulled far off bay
+      if (p.movedDist > 22) {
+        const over = this.hitTest(e.clientX, e.clientY)
+        if (!over || !over.startsWith('patch-jack:')) {
+          const distFromBay = Math.hypot(e.clientX - p.startX, e.clientY - p.startY)
+          if (distFromBay > 150) {
+            p.controlId = 'camera-look'
+          }
+        }
+      }
+    } else if (p.controlId === 'yoke-stick') {
+      const pitch = THREE.MathUtils.clamp(-(e.clientY - p.startY) / 80, -1, 1)
+      const roll = THREE.MathUtils.clamp((e.clientX - p.startX) / 80, -1, 1)
+      this.engine.setYokeDrag(pitch, roll)
     } else if (p.controlId === 'limiter') {
       if (!s.limiter.unlocked) {
         this.engine.twistLimiter((dx - dy * 0.35) * 0.0085)
@@ -468,11 +529,36 @@ export class CockpitInteraction {
       return
     }
 
+    if (p.controlId === 'yoke-stick') {
+      this.engine.releaseYokeDrag()
+      return
+    }
+
+    if (p.controlId.startsWith('yoke-fire:')) {
+      return
+    }
+
     const isTap = p.movedDist <= TAP_DRAG_THRESHOLD
     if (p.pendingTap) {
       if (isTap) {
         this.onFirstGesture()
         this.executeTapControl(p.controlId)
+      }
+      return
+    }
+
+    if (p.controlId.startsWith('patch-jack:')) {
+      const startJack = Number(p.controlId.split(':')[1])
+      if (isTap) {
+        this.engine.interactPatchJack(startJack)
+      } else {
+        const over = this.hitTest(e.clientX, e.clientY)
+        if (over && over.startsWith('patch-jack:')) {
+          const endJack = Number(over.split(':')[1])
+          if (endJack !== startJack) {
+            this.engine.connectPatchJacks(startJack, endJack)
+          }
+        }
       }
       return
     }

@@ -45,9 +45,15 @@ export class SoundEngine {
         comp.attack.value = 0.003
         comp.release.value = 0.12
 
+        const bassBoost = this.ctx.createBiquadFilter()
+        bassBoost.type = 'lowshelf'
+        bassBoost.frequency.value = 140
+        bassBoost.gain.value = 6.0
+
         const master = this.ctx.createGain()
-        master.gain.value = 1.6
-        master.connect(comp)
+        master.gain.value = 1.65
+        master.connect(bassBoost)
+        bassBoost.connect(comp)
         comp.connect(this.ctx.destination)
         this.masterGain = master
 
@@ -279,13 +285,18 @@ export class SoundEngine {
     src.stop(now + duration + 0.02)
   }
 
+  private heavyThud(freq = 92, vol = 0.24, delay = 0): void {
+    this.tone(freq, 28, 0.14, 'sine', vol, delay)
+    this.noise(0.065, 'lowpass', 520, 110, 2.2, vol * 0.85, delay)
+  }
+
   handleEvent(event: CockpitEvent, state: Readonly<CockpitState>): void {
     switch (event.type) {
       case 'TOGGLE':
         this.noise(0.024, 'bandpass', event.value ? 3100 : 2100, 1250, 4.8, 0.24)
-        this.noise(0.036, 'lowpass', 1050, 420, 2.2, 0.2, 0.01)
+        this.heavyThud(event.value ? 102 : 78, 0.18, 0.008)
         this.tone(event.value ? 540 : 340, event.value ? 820 : 210, 0.045, 'square', 0.065)
-        this.vibrate(18)
+        this.vibrate(22)
         break
       case 'SAFETY_COVER':
         this.noise(0.045, 'bandpass', event.open ? 1800 : 1200, 900, 2.5, 0.14)
@@ -307,6 +318,7 @@ export class SoundEngine {
       case 'CORE_LOCK': {
         const core = event.coreId ? CORES[event.coreId] : null
         if (event.locked) {
+          this.heavyThud(86, 0.3)
           this.noise(0.07, 'lowpass', 950, 260, 3, 0.34)
           this.tone(130, 52, 0.16, 'sawtooth', 0.16)
           if (core) {
@@ -314,11 +326,12 @@ export class SoundEngine {
             this.tone(core.standbyNotes[3] * 2, core.standbyNotes[3] * 2, 0.24, 'sine', 0.1, 0.16)
           }
           this.lastStandbyStep = -1
-          this.vibrate([45, 25, 45])
+          this.vibrate([50, 24, 52])
         } else {
+          this.heavyThud(74, 0.18)
           this.noise(0.06, 'bandpass', 1200, 600, 3, 0.22)
           this.tone(240, 120, 0.1, 'triangle', 0.12)
-          this.vibrate(24)
+          this.vibrate(28)
         }
         break
       }
@@ -456,23 +469,25 @@ export class SoundEngine {
         // Heavy double-clack H-gate metal shift
         this.noise(0.036, 'bandpass', 1100, 380, 4.5, 0.28)
         this.tone(175, 82, 0.06, 'triangle', 0.14)
-        this.noise(0.048, 'bandpass', 760, 240, 3.6, 0.32, 0.052)
-        this.tone(132, 58, 0.09, 'sawtooth', 0.12, 0.052)
+        this.heavyThud(96, 0.24, 0.05)
+        this.noise(0.048, 'bandpass', 760, 240, 3.6, 0.34, 0.052)
+        this.tone(132, 58, 0.09, 'sawtooth', 0.14, 0.052)
         if (event.gear === 'R') {
           this.tone(1480, 1480, 0.14, 'sine', 0.08, 0.09)
           this.tone(1480, 1480, 0.14, 'sine', 0.07, 0.34)
         }
-        this.vibrate([22, 18, 32])
+        this.vibrate([26, 18, 38])
         break
       }
       case 'SWORD_LOCK': {
         // Steel blade slide -> heavy clamp slam -> harmonic lock chord
         this.noise(0.18, 'highpass', 1200, 3400, 2.5, 0.24)
-        this.tone(110, 48, 0.26, 'sawtooth', 0.22, 0.14)
+        this.heavyThud(78, 0.34, 0.14)
+        this.tone(110, 48, 0.26, 'sawtooth', 0.24, 0.14)
         this.noise(0.12, 'lowpass', 880, 180, 2.2, 0.34, 0.14)
         this.tone(330, 660, 0.28, 'triangle', 0.12, 0.18)
         this.tone(495, 990, 0.32, 'sine', 0.09, 0.24)
-        this.vibrate([45, 22, 85])
+        this.vibrate([52, 22, 92])
         break
       }
       case 'SWORD_DRAW': {
@@ -496,10 +511,11 @@ export class SoundEngine {
         break
       }
       case 'REVOLVER_CLOSE': {
-        this.noise(0.055, 'lowpass', 1200, 280, 3.2, 0.36)
-        this.tone(320, 90, 0.11, 'sawtooth', 0.16)
+        this.heavyThud(94, 0.28)
+        this.noise(0.055, 'lowpass', 1200, 280, 3.2, 0.38)
+        this.tone(320, 90, 0.11, 'sawtooth', 0.18)
         this.noise(0.025, 'highpass', 2600, 3800, 4, 0.16, 0.02)
-        this.vibrate([35, 18, 22])
+        this.vibrate([40, 18, 28])
         break
       }
       case 'REVOLVER_LOAD': {
@@ -641,9 +657,9 @@ export class SoundEngine {
       }
       case 'OVERHEAD_TOGGLE': {
         this.noise(0.024, 'bandpass', event.value ? 3200 : 2150, 1250, 4.8, 0.24)
-        this.noise(0.036, 'lowpass', 1100, 450, 2.4, 0.2, 0.01)
+        this.heavyThud(event.value ? 104 : 78, 0.19, 0.008)
         this.tone(event.value ? 620 : 390, event.value ? 890 : 250, 0.045, 'square', 0.068)
-        this.vibrate(16)
+        this.vibrate(20)
         break
       }
       case 'LIMITER_TWIST': {
@@ -654,34 +670,38 @@ export class SoundEngine {
       }
       case 'LIMITER_UNLOCK': {
         // Heavy steel bayonet lug disengaging + short hiss
+        this.heavyThud(86, 0.26)
         this.noise(0.055, 'bandpass', 1200, 380, 4, 0.32)
         this.tone(180, 74, 0.12, 'sawtooth', 0.18)
         this.noise(0.28, 'bandpass', 2600, 780, 1.8, 0.22, 0.05)
         this.tone(520, 780, 0.14, 'triangle', 0.09, 0.08)
-        this.vibrate([32, 18, 48])
+        this.vibrate([36, 18, 52])
         break
       }
       case 'LIMITER_EXTRACT': {
         // Pneumatic pop + pressurized steam rush + ascending power-limiter-off chime!
+        this.heavyThud(76, 0.32)
         this.tone(92, 36, 0.22, 'sawtooth', 0.26)
         this.noise(0.75, 'bandpass', 2900, 520, 1.3, 0.36, 0.02)
         this.tone(330, 660, 0.24, 'triangle', 0.11, 0.08)
         this.tone(660, 1320, 0.32, 'sine', 0.1, 0.18)
-        this.vibrate([55, 22, 85])
+        this.vibrate([60, 22, 92])
         break
       }
       case 'LIMITER_REINSERT': {
+        this.heavyThud(84, 0.28)
         this.noise(0.08, 'lowpass', 980, 240, 3.2, 0.34)
         this.tone(160, 64, 0.15, 'sawtooth', 0.2)
         this.tone(440, 280, 0.12, 'triangle', 0.09, 0.09)
-        this.vibrate([28, 20, 42])
+        this.vibrate([32, 20, 46])
         break
       }
       case 'PEDAL_PRESS': {
         // Hydraulic rudder stomp + thruster burst
-        this.tone(event.side === 'L' ? 112 : 126, 46, 0.2, 'sawtooth', 0.22)
-        this.noise(0.24, 'lowpass', 1400, 280, 1.6, 0.32)
-        this.vibrate([36, 16, 22])
+        this.heavyThud(event.side === 'L' ? 88 : 96, 0.3)
+        this.tone(event.side === 'L' ? 112 : 126, 46, 0.22, 'sawtooth', 0.24)
+        this.noise(0.26, 'lowpass', 1400, 260, 1.6, 0.34)
+        this.vibrate([42, 16, 28])
         break
       }
       case 'HYPERDRIVE': {
@@ -690,9 +710,11 @@ export class SoundEngine {
           this.tone(85, 620, 0.72, 'sawtooth', 0.16)
           this.tone(170, 1240, 0.68, 'triangle', 0.1, 0.05)
           this.noise(0.85, 'bandpass', 600, 3400, 1.6, 0.28, 0.04)
-          this.tone(110, 32, 0.45, 'sawtooth', 0.26, 0.52)
-          this.vibrate([30, 20, 45, 20, 110])
+          this.heavyThud(96, 0.38, 0.52)
+          this.tone(110, 32, 0.48, 'sawtooth', 0.28, 0.52)
+          this.vibrate([35, 20, 50, 20, 120])
         } else {
+          this.heavyThud(82, 0.26)
           this.tone(520, 90, 0.55, 'sawtooth', 0.14)
           this.noise(0.45, 'lowpass', 1800, 240, 1.5, 0.24)
           this.vibrate([45, 20, 30])
@@ -705,12 +727,45 @@ export class SoundEngine {
         this.vibrate(8)
         break
       }
-      case 'AUX_BUTTON': {
-        const pitch = 520 + (event.index % 7) * 85
-        this.tone(pitch, event.value ? pitch * 1.18 : pitch * 0.85, 0.045, 'sine', 0.095)
-        this.noise(0.018, 'bandpass', 3100, 1500, 5.2, 0.18)
-        this.noise(0.028, 'lowpass', 1000, 420, 2.5, 0.14, 0.008)
-        this.vibrate(12)
+      case 'OVERHEAD_PLUG': {
+        // Heavy brass connector slam / pull "GA-CHON" + spark crackle
+        this.heavyThud(event.plugged ? 86 : 74, event.plugged ? 0.32 : 0.24)
+        this.noise(0.05, 'bandpass', event.plugged ? 1800 : 2600, 620, 3.8, 0.32)
+        this.noise(0.06, 'highpass', 2400, 4200, 2.5, 0.18, 0.015)
+        this.tone(event.plugged ? 220 : 340, event.plugged ? 110 : 180, 0.09, 'sawtooth', 0.13, 0.01)
+        this.vibrate([32, 16, 44])
+        break
+      }
+      case 'PATCH_UNPLUG': {
+        // Crisp metallic brass sleeve pull "SHUNK" + short HV snap
+        this.noise(0.042, 'bandpass', 2900, 1100, 4.2, 0.28)
+        this.tone(380, 165, 0.06, 'triangle', 0.12)
+        this.noise(0.024, 'highpass', 3200, 4800, 3.0, 0.15, 0.01)
+        this.vibrate([20, 14, 24])
+        break
+      }
+      case 'PATCH_PLUG': {
+        // Deep industrial jack seating "KA-CHUNK" + relay hum swell
+        this.heavyThud(84, 0.32)
+        this.noise(0.048, 'bandpass', 1400, 480, 3.8, 0.32)
+        this.tone(110, 165, 0.16, 'sine', 0.1, 0.03)
+        this.vibrate([35, 16, 48])
+        break
+      }
+      case 'YOKE_FIRE': {
+        // Iconic Starfighter twin-thumb plasma cannon punch!
+        const pitchShift = event.side === 'L' ? 1.0 : 1.06
+        this.heavyThud(105, 0.38)
+        this.tone(1480 * pitchShift, 160, 0.2, 'sawtooth', 0.24)
+        this.tone(980 * pitchShift, 120, 0.2, 'square', 0.13, 0.018)
+        this.noise(0.16, 'bandpass', 2600, 460, 1.6, 0.32)
+        this.vibrate([55, 16, 48])
+        break
+      }
+      case 'YOKE_MOVE': {
+        this.tone(190, 130, 0.045, 'triangle', 0.065)
+        this.noise(0.035, 'lowpass', 720, 260, 2.5, 0.1)
+        this.vibrate(6)
         break
       }
       case 'POWER_DIST': {
@@ -721,26 +776,27 @@ export class SoundEngine {
       }
       case 'WEAPON_TOGGLE': {
         this.noise(0.024, 'bandpass', 2900, 1250, 4.6, 0.24)
-        this.noise(0.036, 'lowpass', 980, 380, 2.4, 0.2, 0.01)
+        this.heavyThud(event.value ? 100 : 76, 0.19, 0.008)
         this.tone(event.value ? 560 : 310, event.value ? 840 : 190, 0.05, 'square', 0.072)
-        this.vibrate(16)
+        this.vibrate(20)
         break
       }
       case 'CANNON_FIRE': {
         // Punchy SF twin turbo-laser / ion / torpedo blast!
+        this.heavyThud(96, 0.36)
         if (event.mode === 'torp') {
-          this.tone(240, 48, 0.32, 'sawtooth', 0.26)
-          this.noise(0.36, 'lowpass', 1600, 180, 1.2, 0.42)
+          this.tone(240, 48, 0.32, 'sawtooth', 0.28)
+          this.noise(0.36, 'lowpass', 1600, 180, 1.2, 0.44)
         } else if (event.mode === 'ion') {
           this.tone(1680, 240, 0.24, 'sine', 0.18)
           this.tone(1120, 160, 0.24, 'sawtooth', 0.14, 0.02)
           this.noise(0.18, 'highpass', 1800, 3600, 2.2, 0.22)
         } else {
-          this.tone(1320, 190, 0.18, 'sawtooth', 0.2)
-          this.tone(880, 130, 0.18, 'square', 0.11, 0.025)
-          this.noise(0.14, 'bandpass', 2400, 520, 1.8, 0.28)
+          this.tone(1320, 190, 0.18, 'sawtooth', 0.22)
+          this.tone(880, 130, 0.18, 'square', 0.12, 0.025)
+          this.noise(0.14, 'bandpass', 2400, 520, 1.8, 0.3)
         }
-        this.vibrate([45, 16, 35])
+        this.vibrate([52, 16, 42])
         break
       }
     }

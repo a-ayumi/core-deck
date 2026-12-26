@@ -124,13 +124,15 @@ def main():
             page.wait_for_timeout(140)
             page.screenshot(path=str(out_dir / "01_phone_dark.png"))
 
-            # 2. Seated Head-Turn LEFT: flip toggles, crank charge, shift H-gate 1..5, R, 3
+            # 2. Seated Head-Turn LEFT: flip toggles, crank charge, shift H-gate 1..5, R, 3, & repatch Patch-Bay!
             page.evaluate("""() => {
                 const d = window.__coreDeck;
                 d.toggle(0, true); d.toggle(1, true); d.toggle(2, true); d.toggle(3, true);
                 d.crankSpin(6.0);
                 d.setPressure(0.66);
                 d.setDeck('left', true);
+                d.interactPatchJack(0); // Unplug A1
+                d.interactPatchJack(4); // Cross-patch / swap into B2!
                 d.setGear('1'); d.step(0.04, 8);
                 d.setGear('2'); d.step(0.04, 8);
                 d.setGear('3'); d.step(0.04, 8);
@@ -142,13 +144,16 @@ def main():
             s_left = page.evaluate("() => window.__coreDeck.state()")
             assert s_left["gearbox"]["gear"] == "3", f"expected gear 3, got {s_left['gearbox']['gear']}"
             assert s_left["shiftGate"] == "DRV", f"expected DRV sync, got {s_left['shiftGate']}"
+            assert s_left["patchBay"]["holding"] is None, "expected patch cable seated after swap"
+            assert s_left["patchBay"]["cables"][0]["from"] == 4, f"expected cable 0 repatched to 4, got {s_left['patchBay']['cables'][0]}"
             page.wait_for_timeout(150)
             page.screenshot(path=str(out_dir / "02_phone_left_door.png"))
 
-            # 2b. Seated Head-Tilt UP (Overhead Ceiling Canopy: flip toggle + TWIST -> PULL Safety Limiter!)
+            # 2b. Seated Head-Tilt UP (Overhead Ceiling Canopy: pull power plug + flip toggle + TWIST -> PULL Limiter!)
             page.evaluate("""() => {
                 const d = window.__coreDeck;
                 d.setDeck('up', true);
+                d.toggleOverheadPlug(1); // Pull NAV power plug out exposing brass prongs!
                 d.flipOverheadToggle(2);
                 d.interactLimiter(); // Twist 180° bayonet unlock!
                 d.step(0.04, 12);
@@ -156,21 +161,31 @@ def main():
                 d.step(0.04, 14);
             }""")
             s_up = page.evaluate("() => window.__coreDeck.state()")
+            assert s_up["overheadPlugs"][1] is False, "expected overhead plug 1 pulled out"
             assert s_up["limiter"]["unlocked"] is True and s_up["limiter"]["extracted"] is True, f"expected limiter extracted, got {s_up['limiter']}"
             page.wait_for_timeout(120)
             page.screenshot(path=str(out_dir / "02b_phone_up_overhead.png"))
 
-            # 2c. Seated Head-Tilt DOWN (Footwell Pedals: stomp left pedal!)
+            # 2c. Seated Head-Tilt DOWN (Footwell Pedals + Center Flight Yoke & Twin Red Thumb-Fire Beam Buttons!)
             page.evaluate("""() => {
                 const d = window.__coreDeck;
                 d.setDeck('down', true);
                 d.pressPedal('L');
+                d.setYoke(0.5, -0.4);
+                d.fireYoke('L');
+                d.fireYoke('R');
                 d.step(0.02, 2);
             }""")
             s_down = page.evaluate("() => window.__coreDeck.state()")
             assert s_down["pedals"]["left"] > 0.5, f"expected left pedal pressed, got {s_down['pedals']}"
+            assert s_down["yoke"]["shotsFired"] >= 2, f"expected yoke twin beam shots >= 2, got {s_down['yoke']}"
             page.wait_for_timeout(120)
             page.screenshot(path=str(out_dir / "02c_phone_down_footwell.png"))
+
+            # Verify camera vertical elevation API
+            page.evaluate("() => { window.__coreDeck.resetCamera(true); window.__coreDeck.elevateCamera(0.9); }")
+            cam_elev = page.evaluate("() => window.__coreDeck.getCameraView()")
+            assert abs(cam_elev["elev"] - 0.9) < 0.05, f"expected cam elev ~0.9, got {cam_elev}"
 
             # 3. Center Console: cold start ACTIVE + Visor drop & lock-on
             page.evaluate("""() => {

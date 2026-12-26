@@ -82,6 +82,8 @@ export class CockpitEngine {
   private lastPressureTickStep = 0
   private lastPowerDistStep: [number, number, number] = [7, 6, 5]
   private lastSwordSlideStep = 0
+  private yokeDragging = false
+  private lastYokeStep = 0
 
   constructor() {
     this.state = {
@@ -200,10 +202,22 @@ export class CockpitEngine {
         warpStretch: 0,
       },
       overheadKnobs: [0.65, 0.35, 0.5],
-      auxButtons: [
-        true, false, true, false, false, true, // 0..5: Overhead 6-button bank
-        true, true, false, true, false, false, true, false, // 6..13: Left extension 8-button matrix
-      ],
+      overheadPlugs: [true, true, true],
+      patchBay: {
+        cables: [
+          { id: 0, color: 0xe63946, from: 0, to: 3 },
+          { id: 1, color: 0xffcf5c, from: 1, to: 4 },
+          { id: 2, color: 0x22e5ff, from: 2, to: 5 },
+        ],
+        holding: null,
+      },
+      yoke: {
+        pitch: 0,
+        roll: 0,
+        firePulseL: 0,
+        firePulseR: 0,
+        shotsFired: 0,
+      },
       powerDist: [0.7, 0.6, 0.5],
       weaponToggles: [true, false, false],
       cannonPulse: 0,
@@ -1337,11 +1351,20 @@ export class CockpitEngine {
       s.heat = clamp(s.heat - PASSIVE_COOL_RATE * dt, 0, OVERHEAT_THRESHOLD)
     }
 
-    // Smooth hydraulic spring-back on interactive footwell rudder pedals & hyperdrive warp stretch
-    s.pedals.left = Math.max(0, s.pedals.left - dt * 2.6)
-    s.pedals.right = Math.max(0, s.pedals.right - dt * 2.6)
+    // Weighted hydraulic spring-back on footwell rudder pedals, flight yoke & hyperdrive warp stretch
+    s.pedals.left = Math.max(0, s.pedals.left - dt * 1.5)
+    s.pedals.right = Math.max(0, s.pedals.right - dt * 1.5)
+    if (!this.yokeDragging) {
+      const yDamp = Math.exp(-5.2 * dt)
+      s.yoke.pitch *= yDamp
+      s.yoke.roll *= yDamp
+      if (Math.abs(s.yoke.pitch) < 0.004) s.yoke.pitch = 0
+      if (Math.abs(s.yoke.roll) < 0.004) s.yoke.roll = 0
+    }
+    s.yoke.firePulseL = Math.max(0, s.yoke.firePulseL - dt * 5.8)
+    s.yoke.firePulseR = Math.max(0, s.yoke.firePulseR - dt * 5.8)
     const targetWarp = s.hyperdrive.engaged ? 1 : 0
-    s.hyperdrive.warpStretch += (targetWarp - s.hyperdrive.warpStretch) * Math.min(1, dt * 3.8)
+    s.hyperdrive.warpStretch += (targetWarp - s.hyperdrive.warpStretch) * Math.min(1, dt * 3.2)
     s.cannonPulse = Math.max(0, s.cannonPulse - dt * 5.2)
 
     this.recomputeStatus()
@@ -1439,10 +1462,97 @@ export class CockpitEngine {
     }
   }
 
-  pressAuxButton(index: number): void {
-    if (index < 0 || index >= this.state.auxButtons.length) return
-    this.state.auxButtons[index] = !this.state.auxButtons[index]
-    this.emit({ type: 'AUX_BUTTON', index, value: this.state.auxButtons[index] })
+  toggleOverheadPlug(index: number): void {
+    if (index < 0 || index > 2) return
+    this.state.overheadPlugs[index] = !this.state.overheadPlugs[index]
+    this.emit({ type: 'OVERHEAD_PLUG', index, plugged: this.state.overheadPlugs[index] })
+  }
+
+  private findCableAtJack(jackIdx: number): { cableIdx: number; end: 'from' | 'to' } | null {
+    const cables = this.state.patchBay.cables
+    for (let i = 0; i < cables.length; i++) {
+      if (cables[i].from === jackIdx) return { cableIdx: i, end: 'from' }
+      if (cables[i].to === jackIdx) return { cableIdx: i, end: 'to' }
+    }
+    return null
+  }
+
+  interactPatchJack(jackIdx: number): void {
+    if (jackIdx < 0 || jackIdx >= 6) return
+    const pb = this.state.patchBay
+
+    if (!pb.holding) {
+      const found = this.findCableAtJack(jackIdx)
+      if (!found) return
+      const cable = pb.cables[found.cableIdx]
+      pb.holding = { cableId: cable.id, end: found.end, originJack: jackIdx }
+      this.emit({ type: 'PATCH_UNPLUG', jack: jackIdx, cableId: cable.id })
+      return
+    }
+
+    const hold = pb.holding
+    const heldCable = pb.cables.find((c) => c.id === hold.cableId)
+    if (!heldCable) {
+      pb.holding = null
+      return
+    }
+    const otherEnd: 'from' | 'to' = hold.end === 'from' ? 'to' : 'from'
+    if (jackIdx === hold.originJack || jackIdx === heldCable[otherEnd]) {
+      pb.holding = null
+      this.emit({ type: 'PATCH_PLUG', from: heldCable.from, to: heldCable.to, cableId: heldCable.id })
+      return
+    }
+
+    const occupant = this.findCableAtJack(jackIdx)
+    if (occupant) {
+      const otherCable = pb.cables[occupant.cableIdx]
+      otherCable[occupant.end] = hold.originJack
+    }
+    heldCable[hold.end] = jackIdx
+    pb.holding = null
+    this.emit({ type: 'PATCH_PLUG', from: heldCable.from, to: heldCable.to, cableId: heldCable.id })
+  }
+
+  connectPatchJacks(fromJack: number, toJack: number): void {
+    if (fromJack < 0 || fromJack >= 6 || toJack < 0 || toJack >= 6 || fromJack === toJack) return
+    this.state.patchBay.holding = null
+    const found = this.findCableAtJack(fromJack)
+    if (!found) return
+    const heldCable = this.state.patchBay.cables[found.cableIdx]
+    const otherEnd: 'from' | 'to' = found.end === 'from' ? 'to' : 'from'
+    if (toJack === heldCable[otherEnd]) return
+
+    const occupant = this.findCableAtJack(toJack)
+    if (occupant) {
+      const otherCable = this.state.patchBay.cables[occupant.cableIdx]
+      otherCable[occupant.end] = fromJack
+    }
+    heldCable[found.end] = toJack
+    this.emit({ type: 'PATCH_PLUG', from: heldCable.from, to: heldCable.to, cableId: heldCable.id })
+  }
+
+  setYokeDrag(pitch: number, roll: number): void {
+    this.yokeDragging = true
+    this.state.yoke.pitch = clamp(pitch, -1, 1)
+    this.state.yoke.roll = clamp(roll, -1, 1)
+    const step = Math.round(this.state.yoke.pitch * 3) * 10 + Math.round(this.state.yoke.roll * 3)
+    if (step !== this.lastYokeStep) {
+      this.lastYokeStep = step
+      this.emit({ type: 'YOKE_MOVE', pitch: this.state.yoke.pitch, roll: this.state.yoke.roll })
+    }
+  }
+
+  releaseYokeDrag(): void {
+    this.yokeDragging = false
+  }
+
+  fireYoke(side: 'L' | 'R'): void {
+    if (side === 'L') this.state.yoke.firePulseL = 1.0
+    else this.state.yoke.firePulseR = 1.0
+    this.state.yoke.shotsFired += 1
+    this.state.heat = clamp(this.state.heat + 3, 0, OVERHEAT_THRESHOLD)
+    this.emit({ type: 'YOKE_FIRE', side })
+    this.recomputeStatus()
   }
 
   setPowerDist(index: number, value: number): void {

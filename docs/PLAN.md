@@ -103,3 +103,18 @@
   - `freeCamDragYaw: -0.439`, `freeCamDragPitch: 0.264`, `freeCamDragZoom: 1.72`
   - `realClickGlassCrack: 1` および全機能アサーション合格。`00`, `01`, `02`, `02b`, `05`, `05b`, `07` を目視確認済み
 
+## 13. Phase 2.2 カメラ上下昇降・工業プラグ＆パッチ配線・中央操縦桿（両親指赤ビーム）・重厚化（2026-12-26 計測）
+- **カメラ上下位置移動（`curElev`）**：
+  - 2本指縦ドラッグ、PC `Shift + ドラッグ` / `Shift + ホイール`、および `31px` 1行トップバー内の `▲ / ▼` ボタンで上下視点位置を自在に移動可能
+- **四角い色付きボタンの全廃 → 実体プラグ＆パッチ配線へ刷新**：
+  - 左拡張翼の8連四角ボタンを **6ソケット `PATCH MATRIX // 400V` ＋ 3本動的 `TubeGeometry` 垂れケーブル**（タップ入替／ドラッグ繋ぎ替え・枠内収まり調整済み）へ置換
+  - 天井 Bay 2 の6連四角ボタンを **3連引抜式工業電源プラグ（`MAIN / NAV / AUX`）**（引き抜くと真鍮2ピン端子が露出）へ置換
+- **両足間の中央操縦桿＆両親指赤ビームボタン**：
+  - `makeSculptedFlightYoke`（蛇腹ブーツ・油圧ダンパー2本・成形グリップ・真鍮ガード付赤親指ボタン2基）をフットウェル中央（`z = 2.58, scale = 0.84`・`MAINTENANCE` 非遮蔽）へ配置。両親指ボタンは独立マルチタッチ対応で即座に深紅レーザー弾を連射可能
+- **音と動きの重厚化**：
+  - `lowshelf` 低音ブースト（`140Hz, +6dB`）と `heavyThud()` サブベース衝撃音を全主要スイッチ・ロック・プラグ・パッチ・操縦桿ビームへ追加し、トグル/レバー/クランプ/バイザー/ペダルの動作減衰を重量感ある速度へ調整＋マイクロリコイル付与
+- **ビルド**：`npm run typecheck && npm run build` 成功・警告ゼロ（`dist/index.html` 3.88 kB / `dist/assets/index-0t3uMprf.css` 4.39 kB / `dist/assets/index-Cq37l2lb.js` 778.84 kB, gzip 203.12 kB）
+- **自動検証（`tools/test/verify.py`）**：終了コード `0`・エラー `0`・WebGL/Three 警告 `0`（`topBarHeight: 31`, `edgeTabCount: 0`, パッチ盤スワップ・電源プラグ引抜・操縦桿両親指ビーム・上下昇降・スピナー・自由ドラッグ全合格）
+- **目視確認**：`01_phone_dark.png`, `02_phone_left_door.png`, `02b_phone_up_overhead.png`, `02c_phone_down_footwell.png`, `05b_phone_zoom_out.png`, `07_desktop_clamshell_open.png` を確認（`MAINTENANCE` のヒューズ・銘板非遮蔽およびパッチケーブルの枠内収まり確認済み）
+
+

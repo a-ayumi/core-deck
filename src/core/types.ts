@@ -160,7 +160,18 @@ export interface CockpitState {
     warpStretch: number
   }
   overheadKnobs: [number, number, number]
-  auxButtons: boolean[]
+  overheadPlugs: [boolean, boolean, boolean]
+  patchBay: {
+    cables: Array<{ id: number; color: number; from: number; to: number }>
+    holding: { cableId: number; end: 'from' | 'to'; originJack: number } | null
+  }
+  yoke: {
+    pitch: number
+    roll: number
+    firePulseL: number
+    firePulseR: number
+    shotsFired: number
+  }
   powerDist: [number, number, number]
   weaponToggles: [boolean, boolean, boolean]
   cannonPulse: number
@@ -186,7 +197,11 @@ export type CockpitEvent =
   | { type: 'PEDAL_PRESS'; side: 'L' | 'R' }
   | { type: 'HYPERDRIVE'; engaged: boolean }
   | { type: 'OVERHEAD_KNOB'; index: number; value: number }
-  | { type: 'AUX_BUTTON'; index: number; value: boolean }
+  | { type: 'OVERHEAD_PLUG'; index: number; plugged: boolean }
+  | { type: 'PATCH_UNPLUG'; jack: number; cableId: number }
+  | { type: 'PATCH_PLUG'; from: number; to: number; cableId: number }
+  | { type: 'YOKE_FIRE'; side: 'L' | 'R' }
+  | { type: 'YOKE_MOVE'; pitch: number; roll: number }
   | { type: 'POWER_DIST'; index: number; value: number }
   | { type: 'WEAPON_TOGGLE'; index: number; value: boolean }
   | { type: 'CANNON_FIRE'; mode: 'laser' | 'ion' | 'torp' }

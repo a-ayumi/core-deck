@@ -860,7 +860,7 @@ export class RightDoor {
       const on = state.weaponToggles[i]
       const targetRot = on ? -0.58 : 0.58
       this.weaponTogglePivots[i].rotation.x +=
-        (targetRot - this.weaponTogglePivots[i].rotation.x) * Math.min(1, dt * 16)
+        (targetRot - this.weaponTogglePivots[i].rotation.x) * Math.min(1, dt * 9.5)
       this.weaponToggleLeds[i].emissive.setHex(i === 2 ? 0xff444f : i === 1 ? 0x38e8ff : 0x39f27a)
       this.weaponToggleLeds[i].emissiveIntensity = isDarkWeap ? 0.06 : on ? 1.9 : 0.12
     }

@@ -171,8 +171,8 @@ body {
   font-family: inherit;
   font-size: 9px;
   font-weight: 700;
-  letter-spacing: 0.04em;
-  padding: 5px 6px;
+  letter-spacing: 0.03em;
+  padding: 5px 5px;
   border-radius: 3px;
   cursor: pointer;
   touch-action: manipulation;
@@ -181,9 +181,9 @@ body {
 }
 
 .hud-btn.icon-btn {
-  min-width: 24px;
-  padding: 5px 5px;
-  font-size: 11px;
+  min-width: 21px;
+  padding: 4px 4px;
+  font-size: 10px;
 }
 
 .hud-btn:active {

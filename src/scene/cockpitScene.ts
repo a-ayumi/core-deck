@@ -2,6 +2,8 @@ import * as THREE from 'three'
 import {
   CAM_DEFAULT_ZOOM_PORTRAIT,
   CAM_DEFAULT_ZOOM_WIDE,
+  CAM_ELEV_MAX,
+  CAM_ELEV_MIN,
   CAM_PITCH_MAX,
   CAM_PITCH_MIN,
   CAM_YAW_MAX,
@@ -30,7 +32,12 @@ import {
   makePlate,
 } from './parts.ts'
 import { RightDoor } from './rightDoor.ts'
-import { makeSculptedPedal, makeSculptedTwistPullLimiter } from './sculpted.ts'
+import {
+  makeSculptedFlightYoke,
+  makeSculptedPedal,
+  makeSculptedPowerPlug,
+  makeSculptedTwistPullLimiter,
+} from './sculpted.ts'
 import {
   DynamicDisplay,
   makeArmorBumpTexture,
@@ -88,9 +95,11 @@ export class CockpitScene {
 
   private curYaw = 0
   private curPitch = 0
+  private curElev = 0
   private curZoom = CAM_DEFAULT_ZOOM_PORTRAIT
   private goalYaw = 0
   private goalPitch = 0
+  private goalElev = 0
   private goalZoom = CAM_DEFAULT_ZOOM_PORTRAIT
   private yawVel = 0
   private pitchVel = 0
@@ -139,8 +148,11 @@ export class CockpitScene {
   private overheadTogglePivots: THREE.Group[] = []
   private overheadLeds: THREE.MeshStandardMaterial[] = []
   private overheadKnobGroups: THREE.Group[] = []
-  private overheadAuxMats: THREE.MeshStandardMaterial[] = []
-  private overheadAuxMeshes: THREE.Mesh[] = []
+  private overheadPlugRefs: Array<{
+    plugSlideGroup: THREE.Group
+    ledMat: THREE.MeshStandardMaterial
+    stripeMat: THREE.MeshStandardMaterial
+  }> = []
   private hyperdriveLeverGroup!: THREE.Group
   private hyperdriveLedMat!: THREE.MeshStandardMaterial
   private limiterRodGroup!: THREE.Group
@@ -150,6 +162,13 @@ export class CockpitScene {
   private footwellPivot!: THREE.Group
   private pedalL!: THREE.Group
   private pedalR!: THREE.Group
+  private yokePitchPivot!: THREE.Group
+  private yokeRollPivot!: THREE.Group
+  private yokeThumbBtnL!: THREE.Mesh
+  private yokeThumbBtnR!: THREE.Mesh
+  private yokeThumbMatL!: THREE.MeshStandardMaterial
+  private yokeThumbMatR!: THREE.MeshStandardMaterial
+  private yokeStatusMat!: THREE.MeshStandardMaterial
 
   // Star Wars Hyperspace Starfield & Twin Turbo-Laser Bolts
   private starMeshes: THREE.Mesh[] = []
@@ -1143,28 +1162,24 @@ export class CockpitScene {
     browHdr.position.set(0, 0.56, 0.11)
     browPod.add(browHdr)
 
-    // Left: 6 Star Wars Backlit Push-Buttons (2 rows x 3 cols, aux-btn:0..5)
-    const auxCols = [0xff444f, 0xffcf5c, 0xf2f7fc, 0x38e8ff, 0x39f27a, 0xff8c2b]
-    for (let i = 0; i < 6; i++) {
-      const col = i % 3
-      const row = Math.floor(i / 3)
-      const bx = -1.44 + col * 0.36
-      const by = 0.12 - row * 0.36
-      const m = new THREE.MeshStandardMaterial({
-        color: 0x202832,
-        emissive: auxCols[i],
-        emissiveIntensity: 0.2,
-        roughness: 0.24,
-        metalness: 0.2,
+    // Left: 3 Heavy Detachable Industrial Power Plugs (MAIN / NAV / AUX, overhead-plug:0..2)
+    const plugSpecs = [
+      { label: 'MAIN', color: 0xffcf5c },
+      { label: 'NAV', color: 0x38e8ff },
+      { label: 'AUX', color: 0xff6b54 },
+    ]
+    plugSpecs.forEach((spec, idx) => {
+      const px = -1.46 + idx * 0.44
+      const plug = makeSculptedPowerPlug(spec.color, spec.label)
+      plug.group.position.set(px, -0.02, 0.08)
+      browPod.add(plug.group)
+      this.overheadPlugRefs.push({
+        plugSlideGroup: plug.plugSlideGroup,
+        ledMat: plug.ledMat,
+        stripeMat: plug.stripeMat,
       })
-      this.overheadAuxMats.push(m)
-      const btn = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.26, 0.13), m)
-      btn.position.set(bx, by, 0.11)
-      addPanelEdges(btn, 0x06090e, 0.7)
-      browPod.add(btn)
-      this.overheadAuxMeshes.push(btn)
-      this.addHitBox(browPod, `aux-btn:${i}`, 0.38, 0.38, 0.5, bx, by, 0.2)
-    }
+      this.addHitBox(browPod, `overhead-plug:${idx}`, 0.42, 0.96, 0.72, px, -0.02, 0.28)
+    })
 
     // Center: 3 Knurled Rotary Knobs (SHD / NAV / COM, overhead-knob:0..2)
     const kLabels = ['SHD', 'NAV', 'COM']
@@ -1335,6 +1350,25 @@ export class CockpitScene {
     this.addHitBox(this.pedalR, 'pedal:R', 0.96, 1.02, 0.86, 0, 0.36, 0.05)
     this.footwellPivot.add(this.pedalR)
 
+    // Starfighter Center Flight Yoke with Twin Red Thumb-Fire Beam Buttons!
+    const yoke = makeSculptedFlightYoke(this.metalTex)
+    yoke.group.position.set(0, 0.04, 2.58)
+    yoke.group.scale.set(0.84, 0.84, 0.84)
+    this.yokePitchPivot = yoke.pitchPivot
+    this.yokeRollPivot = yoke.rollPivot
+    this.yokeThumbBtnL = yoke.thumbBtnL
+    this.yokeThumbBtnR = yoke.thumbBtnR
+    this.yokeThumbMatL = yoke.thumbMatL
+    this.yokeThumbMatR = yoke.thumbMatR
+    this.yokeStatusMat = yoke.statusMat
+
+    // Priority hitboxes slightly proud in +Z directly over the twin red thumb-fire buttons
+    this.addHitBox(this.yokeRollPivot, 'yoke-fire:L', 0.44, 0.44, 0.56, -0.52, 0.54, 0.24)
+    this.addHitBox(this.yokeRollPivot, 'yoke-fire:R', 0.44, 0.44, 0.56, 0.52, 0.54, 0.24)
+    // Flight stick crossbar & grip drag hitbox
+    this.addHitBox(this.yokeRollPivot, 'yoke-stick', 1.42, 0.92, 0.64, 0, 0.16, 0.02)
+    this.footwellPivot.add(yoke.group)
+
     this.scene.add(this.footwellPivot)
   }
 
@@ -1496,6 +1530,39 @@ export class CockpitScene {
       case 'REVOLVER_CLOSE':
         this.shakeIntensity = Math.max(this.shakeIntensity, 0.06)
         break
+      case 'TOGGLE':
+      case 'OVERHEAD_TOGGLE':
+      case 'WEAPON_TOGGLE':
+        this.shakeIntensity = Math.max(this.shakeIntensity, 0.022)
+        break
+      case 'OVERHEAD_PLUG':
+        this.shakeIntensity = Math.max(this.shakeIntensity, 0.065)
+        this.spawnSparks(new THREE.Vector3(-1.0 + event.index * 0.44, 3.6, 2.2), 6)
+        break
+      case 'PATCH_UNPLUG':
+        this.shakeIntensity = Math.max(this.shakeIntensity, 0.035)
+        this.spawnSparks(new THREE.Vector3(-3.2, 1.8, 2.2), 5)
+        break
+      case 'PATCH_PLUG':
+        this.shakeIntensity = Math.max(this.shakeIntensity, 0.06)
+        this.spawnSparks(new THREE.Vector3(-3.2, 1.8, 2.2), 8)
+        break
+      case 'YOKE_FIRE': {
+        this.droneRecoil = Math.max(this.droneRecoil, 0.9)
+        this.shakeIntensity = Math.max(this.shakeIntensity, 0.16)
+        const boltHex = 0xff2b2b
+        const sideX = event.side === 'L' ? -1.35 : 1.35
+        for (const b of this.laserBolts) {
+          if (b.life > 0) continue
+          b.mesh.visible = true
+          ;(b.mesh.material as THREE.MeshBasicMaterial).color.setHex(boltHex)
+          b.mesh.position.set(sideX, 0.05, -1.6)
+          b.velZ = -48
+          b.life = 0.78
+          break
+        }
+        break
+      }
       case 'LIMITER_UNLOCK':
         this.shakeIntensity = Math.max(this.shakeIntensity, 0.08)
         this.spawnSteamBurst(new THREE.Vector3(0.9, 3.6, 1.8), 6, 0.4, 0.9)
@@ -1565,15 +1632,22 @@ export class CockpitScene {
     this.updateDeckHeuristic()
   }
 
+  elevateCamera(dElev: number): void {
+    this.goalElev = THREE.MathUtils.clamp(this.goalElev + dElev, CAM_ELEV_MIN, CAM_ELEV_MAX)
+  }
+
   zoomCamera(multiplier: number): void {
     this.goalZoom = THREE.MathUtils.clamp(this.goalZoom * multiplier, CAM_ZOOM_MIN, CAM_ZOOM_MAX)
   }
 
-  setCameraView(yaw: number, pitch: number, zoom?: number, instant = false): void {
+  setCameraView(yaw: number, pitch: number, zoom?: number, instant = false, elev?: number): void {
     this.goalYaw = THREE.MathUtils.clamp(yaw, CAM_YAW_MIN, CAM_YAW_MAX)
     this.goalPitch = THREE.MathUtils.clamp(pitch, CAM_PITCH_MIN, CAM_PITCH_MAX)
     if (zoom !== undefined) {
       this.goalZoom = THREE.MathUtils.clamp(zoom, CAM_ZOOM_MIN, CAM_ZOOM_MAX)
+    }
+    if (elev !== undefined) {
+      this.goalElev = THREE.MathUtils.clamp(elev, CAM_ELEV_MIN, CAM_ELEV_MAX)
     }
     this.yawVel = 0
     this.pitchVel = 0
@@ -1582,18 +1656,19 @@ export class CockpitScene {
       this.curYaw = this.goalYaw
       this.curPitch = this.goalPitch
       this.curZoom = this.goalZoom
+      this.curElev = this.goalElev
       this.computeCameraGoal(this.lastHatchProgress)
       this.curCamPos.copy(this.goalCamPos)
       this.curCamTarget.copy(this.goalCamTarget)
     }
   }
 
-  getCameraView(): { yaw: number; pitch: number; zoom: number } {
-    return { yaw: this.goalYaw, pitch: this.goalPitch, zoom: this.goalZoom }
+  getCameraView(): { yaw: number; pitch: number; zoom: number; elev: number } {
+    return { yaw: this.goalYaw, pitch: this.goalPitch, zoom: this.goalZoom, elev: this.goalElev }
   }
 
   resetCamera(instant = false): void {
-    this.setCameraView(0, 0, this.getDefaultZoom(), instant)
+    this.setCameraView(0, 0, this.getDefaultZoom(), instant, 0)
   }
 
   private computeCameraGoal(hatchProgress: number): void {
@@ -1615,7 +1690,7 @@ export class CockpitScene {
 
     const camZ = baseDist * this.curZoom
     const camX = -Math.sin(this.curYaw) * 0.55
-    const camY = 0.12 - Math.sin(this.curPitch) * 0.95
+    const camY = 0.12 + this.curElev - Math.sin(this.curPitch) * 0.65
 
     const cosP = Math.cos(this.curPitch)
     const lx = Math.sin(this.curYaw) * cosP
@@ -1630,15 +1705,15 @@ export class CockpitScene {
     this.activeDeck = deck
     const defZ = this.getDefaultZoom()
     if (deck === 'left') {
-      this.setCameraView(-0.36, 0, this.isWideLayout ? defZ : Math.max(this.goalZoom, 1.22), instant)
+      this.setCameraView(-0.36, 0, this.isWideLayout ? defZ : Math.max(this.goalZoom, 1.22), instant, 0)
     } else if (deck === 'right') {
-      this.setCameraView(0.36, 0, this.isWideLayout ? defZ : Math.max(this.goalZoom, 1.22), instant)
+      this.setCameraView(0.36, 0, this.isWideLayout ? defZ : Math.max(this.goalZoom, 1.22), instant, 0)
     } else if (deck === 'up') {
-      this.setCameraView(0, 0.48, Math.min(this.goalZoom, defZ), instant)
+      this.setCameraView(0, 0.42, Math.min(this.goalZoom, defZ), instant, 1.15)
     } else if (deck === 'down') {
-      this.setCameraView(0, -0.45, Math.min(this.goalZoom, defZ), instant)
+      this.setCameraView(0, -0.36, Math.min(this.goalZoom, defZ), instant, -1.65)
     } else {
-      this.setCameraView(0, 0, defZ, instant)
+      this.setCameraView(0, 0, defZ, instant, 0)
     }
     this.activeDeck = deck
   }
@@ -1700,30 +1775,33 @@ export class CockpitScene {
     this.overheadPivot.rotation.x = THREE.MathUtils.lerp(-1.25, -0.36, deployP)
 
     this.footwellPivot.visible = state.hatch.progress > 0.24
-    this.footwellPivot.rotation.x = THREE.MathUtils.lerp(1.25, -0.06, deployP)
+    this.footwellPivot.rotation.x = THREE.MathUtils.lerp(1.25, 0.08, deployP)
 
-    // Overhead 4-gang interactive toggles
+    // Overhead 4-gang interactive toggles (heavyweight mechanical snap)
     for (let i = 0; i < this.overheadTogglePivots.length; i++) {
       const on = state.overheadToggles[i]
       const targetRot = on ? -0.58 : 0.58
       this.overheadTogglePivots[i].rotation.x +=
-        (targetRot - this.overheadTogglePivots[i].rotation.x) * Math.min(1, dt * 16)
+        (targetRot - this.overheadTogglePivots[i].rotation.x) * Math.min(1, dt * 9.5)
       this.overheadLeds[i].emissive.setHex(on ? 0x39f27a : 0x38e8ff)
       this.overheadLeds[i].emissiveIntensity = state.powerState === 'DARK' ? 0.06 : on ? 1.85 : 0.14
     }
 
-    // Overhead Bay 2: 6 backlit Star Wars aux buttons (indices 0..5), 3 rotary knobs, and Dual HYPERDRIVE lever
+    // Overhead Bay 2: 3 Heavy Pull-Out Power Plugs, 3 rotary knobs, and Dual HYPERDRIVE lever
     const isDarkOh = state.powerState === 'DARK'
-    for (let i = 0; i < this.overheadAuxMats.length; i++) {
-      const active = state.auxButtons[i]
-      this.overheadAuxMats[i].emissiveIntensity = isDarkOh ? 0.06 : active ? 1.75 : 0.18
-      this.overheadAuxMeshes[i].position.z = active ? 0.085 : 0.115
+    for (let i = 0; i < this.overheadPlugRefs.length; i++) {
+      const plugged = state.overheadPlugs[i]
+      const ref = this.overheadPlugRefs[i]
+      const targetZ = plugged ? 0.04 : 0.36
+      ref.plugSlideGroup.position.z += (targetZ - ref.plugSlideGroup.position.z) * Math.min(1, dt * 7.5)
+      ref.ledMat.emissiveIntensity = isDarkOh ? 0.06 : plugged ? 1.9 : 0.12
+      ref.stripeMat.emissiveIntensity = isDarkOh ? 0.08 : plugged ? 1.15 : 0.16
     }
     for (let i = 0; i < this.overheadKnobGroups.length; i++) {
       this.overheadKnobGroups[i].rotation.z = -state.overheadKnobs[i] * Math.PI * 2
     }
     const hdTargetY = -0.28 + state.hyperdrive.lever * 0.52
-    this.hyperdriveLeverGroup.position.y += (hdTargetY - this.hyperdriveLeverGroup.position.y) * Math.min(1, dt * 12)
+    this.hyperdriveLeverGroup.position.y += (hdTargetY - this.hyperdriveLeverGroup.position.y) * Math.min(1, dt * 7.5)
     this.hyperdriveLedMat.emissive.setHex(state.hyperdrive.engaged ? 0x7affff : 0x38e8ff)
     this.hyperdriveLedMat.emissiveIntensity = state.hyperdrive.engaged ? 2.4 + Math.sin(t * 14) * 0.5 : 0.65
 
@@ -1750,8 +1828,8 @@ export class CockpitScene {
     const lim = state.limiter
     const targetTwistZ = -lim.twist * Math.PI
     const targetPullZ = 0.08 + lim.pull * 0.58
-    this.limiterRodGroup.rotation.z += (targetTwistZ - this.limiterRodGroup.rotation.z) * Math.min(1, dt * 14)
-    this.limiterRodGroup.position.z += (targetPullZ - this.limiterRodGroup.position.z) * Math.min(1, dt * 12)
+    this.limiterRodGroup.rotation.z += (targetTwistZ - this.limiterRodGroup.rotation.z) * Math.min(1, dt * 11)
+    this.limiterRodGroup.position.z += (targetPullZ - this.limiterRodGroup.position.z) * Math.min(1, dt * 9.5)
     const limHex = lim.extracted ? 0x22e5ff : lim.unlocked ? 0xffcf5c : 0xff3b3b
     this.limiterRingMat.emissive.setHex(limHex)
     this.limiterRingMat.emissiveIntensity = lim.extracted ? 2.2 : lim.unlocked ? 1.6 + Math.sin(t * 10) * 0.5 : 1.1
@@ -1763,6 +1841,18 @@ export class CockpitScene {
     // Articulated rudder pedals respond to both throttle & direct foot stomp!
     this.pedalL.rotation.x = state.throttleL * 0.22 + state.pedals.left * 0.48
     this.pedalR.rotation.x = state.throttleR * 0.22 + state.pedals.right * 0.48
+
+    // Starfighter Center Flight Yoke pitch/roll & twin red thumb-fire button plungers
+    const yk = state.yoke
+    this.yokePitchPivot.rotation.x += (-yk.pitch * 0.34 - this.yokePitchPivot.rotation.x) * Math.min(1, dt * 11)
+    this.yokeRollPivot.rotation.z += (-yk.roll * 0.48 - this.yokeRollPivot.rotation.z) * Math.min(1, dt * 11)
+    this.yokeThumbBtnL.position.z = 0.16 - yk.firePulseL * 0.055
+    this.yokeThumbBtnR.position.z = 0.16 - yk.firePulseR * 0.055
+    this.yokeThumbMatL.emissiveIntensity = isDarkOh ? 0.25 : 1.4 + yk.firePulseL * 2.6
+    this.yokeThumbMatR.emissiveIntensity = isDarkOh ? 0.25 : 1.4 + yk.firePulseR * 2.6
+    this.yokeStatusMat.emissiveIntensity = isDarkOh
+      ? 0.08
+      : 0.9 + Math.max(yk.firePulseL, yk.firePulseR) * 1.8
 
     // Continuous thick pressurized steam pouring from center seam, top & bottom while gears & doors deploy
     if (state.hatch.progress > 0.02 && state.hatch.progress < 0.94) {
@@ -1993,6 +2083,7 @@ export class CockpitScene {
     const camRate = Math.min(1, dt * 11)
     this.curYaw += (this.goalYaw - this.curYaw) * camRate
     this.curPitch += (this.goalPitch - this.curPitch) * camRate
+    this.curElev += (this.goalElev - this.curElev) * camRate
     this.curZoom += (this.goalZoom - this.curZoom) * camRate
 
     this.computeCameraGoal(state.hatch.progress)
