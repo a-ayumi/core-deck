@@ -85,3 +85,21 @@
   - **右拡張翼（Stbd Flank）**：**3連武装アーミングトグル**（`LASER / ION / TORP`）・**ツイン・ターボレーザー発射パッド＆4本キャパシタゲージ**（武装別の発射SE＆光弾発射）
 - **ビルド**：`npm run typecheck && npm run build` 成功（`dist/assets/index-Cl4kKgtV.js` 751.86 kB, gzip 195.76 kB）
 - **自動検証（`tools/test/verify.py`）**：終了コード `0`・エラー `0`・WebGL/Three 警告 `0`。`02_phone_left_door.png`, `02b_phone_up_overhead.png`, `05_phone_right_door.png`, `07_desktop_clamshell_open.png`（ハイパードライブ光条＋レーザー発射＋左右拡張翼囲まれ視点）を目視確認済み
+
+## 12. Phase 2.1 自由カメラ＆ズーム・端タブ廃止HUD・ガジェット音＆バイブ・ハンドスピナーリボルバー（2026-12-26 計測）
+- **自由カメラ＆ズームアウト＆操作性向上**：
+  - 盤面固定を廃止し、連続 `yaw / pitch / zoom` ＋慣性減衰（`exp(-10*dt)`）による自由視点カメラを実装（1本指ドラッグ、2本指ピンチズーム/パン、PC ホイールズーム/右ドラッグ、上部 `− / + / ⌖` ボタン）
+  - 画面左右の `.edge-tab` を完全廃止し、`#top-bar` を `33px` の1行スリムバー＋格納式 `#hud-drawer`（`VIEW` プリセット & `SYS`）へ整理
+  - 左右拡張翼の角度をエルゴノミックな `±127° / ∓26°`、天井を `-0.36 rad` へ手前傾斜し、各ボタン/トグル/リボルバーの当たり判定を拡大。`L / R` プリセットも `yaw = ±0.36, zoom >= 1.22` でスイングアウトしたドラムごと綺麗に収まるよう調整
+- **ガジェットトイ音響＆デュアルバイブ**：
+  - マスターコンプレッサーバス＋iOS Safari 含む初回タップ確実アンロック（`audioSession.type='playback'`＋無音1サンプル）＋Android `navigator.vibrate`＆iOS 17.4+ 非表示 `switch` による Taptic Engine フォールバック（`VIB` 独立切替）
+  - ダイヤル・PSI・配分フェーダー・ブレードスライドのステップ刻みクリック音＆微振動と、トグル/ボタンの2段メカニカルスナップ音を追加
+- **ハンドスピナー・リボルバー**：
+  - 開閉どちらの状態でも超低摩擦（開 `0.36` / 閉 `0.62`）で高速回転・同方向フリック加速・タップブレーキに対応。速度連動の連続ベアリング回転音（`シャーッ`）・速度依存ラチェット音・回転ブラーリングを実装
+- **ビルド**：`npm run typecheck && npm run build` 成功（`dist/index.html` 3.66 kB / `dist/assets/index-PbT7kp89.css` 4.39 kB / `dist/assets/index-DABdmNlt.js` 763.12 kB, gzip 198.85 kB）
+- **自動検証（`tools/test/verify.py`）**：終了コード `0`・エラー `0`・WebGL/Three 警告 `0`
+  - `topBarHeight: 33`, `edgeTabCount: 0`
+  - `spinnerOpenVelAfter2s: 24.86`, `spinnerClosedVelAfter1s: 23.67`
+  - `freeCamDragYaw: -0.439`, `freeCamDragPitch: 0.264`, `freeCamDragZoom: 1.72`
+  - `realClickGlassCrack: 1` および全機能アサーション合格。`00`, `01`, `02`, `02b`, `05`, `05b`, `07` を目視確認済み
+

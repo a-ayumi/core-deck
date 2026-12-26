@@ -1,5 +1,16 @@
 import * as THREE from 'three'
-import { CORE_ORDER, CORES } from '../core/constants.ts'
+import {
+  CAM_DEFAULT_ZOOM_PORTRAIT,
+  CAM_DEFAULT_ZOOM_WIDE,
+  CAM_PITCH_MAX,
+  CAM_PITCH_MIN,
+  CAM_YAW_MAX,
+  CAM_YAW_MIN,
+  CAM_ZOOM_MAX,
+  CAM_ZOOM_MIN,
+  CORE_ORDER,
+  CORES,
+} from '../core/constants.ts'
 import type { CockpitEvent, CockpitState, CoreId, DeckView, QualityMode } from '../core/types.ts'
 import {
   addScrewRow,
@@ -74,6 +85,15 @@ export class CockpitScene {
   private isWideLayout = false
   private time = 0
   private shakeIntensity = 0
+
+  private curYaw = 0
+  private curPitch = 0
+  private curZoom = CAM_DEFAULT_ZOOM_PORTRAIT
+  private goalYaw = 0
+  private goalPitch = 0
+  private goalZoom = CAM_DEFAULT_ZOOM_PORTRAIT
+  private yawVel = 0
+  private pitchVel = 0
 
   private curCamPos = new THREE.Vector3(0, 0.14, 11.2)
   private curCamTarget = new THREE.Vector3(0, 0.04, 0.8)
@@ -1080,7 +1100,7 @@ export class CockpitScene {
       sw.group.scale.set(0.92, 0.92, 0.92)
       this.overheadTogglePivots.push(sw.pivot)
       this.overheadLeds.push(sw.ledMat)
-      this.addHitBox(sw.group, `overhead-toggle:${idx}`, 0.42, 1.02, 0.65, 0, 0, 0.22)
+      this.addHitBox(sw.group, `overhead-toggle:${idx}`, 0.46, 1.12, 0.72, 0, 0, 0.24)
       pod.add(sw.group)
     })
 
@@ -1143,7 +1163,7 @@ export class CockpitScene {
       addPanelEdges(btn, 0x06090e, 0.7)
       browPod.add(btn)
       this.overheadAuxMeshes.push(btn)
-      this.addHitBox(browPod, `aux-btn:${i}`, 0.34, 0.34, 0.45, bx, by, 0.18)
+      this.addHitBox(browPod, `aux-btn:${i}`, 0.38, 0.38, 0.5, bx, by, 0.2)
     }
 
     // Center: 3 Knurled Rotary Knobs (SHD / NAV / COM, overhead-knob:0..2)
@@ -1168,7 +1188,7 @@ export class CockpitScene {
       const kTag = makePlate(lbl, 0.34, 0.16, '#38e8ff', '#0e161d')
       kTag.position.set(kx, -0.34, 0.1)
       browPod.add(kTag)
-      this.addHitBox(browPod, `overhead-knob:${idx}`, 0.42, 0.72, 0.52, kx, -0.06, 0.2)
+      this.addHitBox(browPod, `overhead-knob:${idx}`, 0.46, 0.78, 0.56, kx, -0.06, 0.22)
     })
 
     // Right: Iconic Star Wars Dual HYPERDRIVE Slide Lever!
@@ -1210,7 +1230,7 @@ export class CockpitScene {
     const hdLbl = makePlate('HYPERDRIVE', 0.78, 0.18, '#38e8ff', '#0b1822')
     hdLbl.position.set(1.26, -0.56, 0.11)
     browPod.add(hdLbl)
-    this.addHitBox(browPod, 'hyperdrive', 0.86, 1.18, 0.72, 1.26, -0.06, 0.25)
+    this.addHitBox(browPod, 'hyperdrive', 0.96, 1.28, 0.78, 1.26, -0.06, 0.26)
 
     this.overheadPivot.add(browPod)
 
@@ -1512,67 +1532,115 @@ export class CockpitScene {
     this.rightDoor.handleEvent(event)
   }
 
+  private getDefaultZoom(): number {
+    return this.isWideLayout ? CAM_DEFAULT_ZOOM_WIDE : CAM_DEFAULT_ZOOM_PORTRAIT
+  }
+
+  private updateDeckHeuristic(): void {
+    if (Math.abs(this.goalPitch) > 0.3 && Math.abs(this.goalPitch) >= Math.abs(this.goalYaw)) {
+      this.activeDeck = this.goalPitch > 0 ? 'up' : 'down'
+    } else if (Math.abs(this.goalYaw) > 0.28) {
+      this.activeDeck = this.goalYaw < 0 ? 'left' : 'right'
+    } else {
+      this.activeDeck = 'center'
+    }
+  }
+
+  panCamera(dYaw: number, dPitch: number, addVelocity = false): void {
+    const closedLimit = this.lastHatchProgress < 0.3 ? 0.48 : null
+    const minY = closedLimit !== null ? -closedLimit : CAM_YAW_MIN
+    const maxY = closedLimit !== null ? closedLimit : CAM_YAW_MAX
+    const minP = closedLimit !== null ? -closedLimit : CAM_PITCH_MIN
+    const maxP = closedLimit !== null ? closedLimit : CAM_PITCH_MAX
+
+    this.goalYaw = THREE.MathUtils.clamp(this.goalYaw + dYaw, minY, maxY)
+    this.goalPitch = THREE.MathUtils.clamp(this.goalPitch + dPitch, minP, maxP)
+    if (addVelocity) {
+      this.yawVel = THREE.MathUtils.clamp(this.yawVel * 0.4 + dYaw * 5.5, -1.4, 1.4)
+      this.pitchVel = THREE.MathUtils.clamp(this.pitchVel * 0.4 + dPitch * 5.5, -1.2, 1.2)
+    } else {
+      this.yawVel = 0
+      this.pitchVel = 0
+    }
+    this.updateDeckHeuristic()
+  }
+
+  zoomCamera(multiplier: number): void {
+    this.goalZoom = THREE.MathUtils.clamp(this.goalZoom * multiplier, CAM_ZOOM_MIN, CAM_ZOOM_MAX)
+  }
+
+  setCameraView(yaw: number, pitch: number, zoom?: number, instant = false): void {
+    this.goalYaw = THREE.MathUtils.clamp(yaw, CAM_YAW_MIN, CAM_YAW_MAX)
+    this.goalPitch = THREE.MathUtils.clamp(pitch, CAM_PITCH_MIN, CAM_PITCH_MAX)
+    if (zoom !== undefined) {
+      this.goalZoom = THREE.MathUtils.clamp(zoom, CAM_ZOOM_MIN, CAM_ZOOM_MAX)
+    }
+    this.yawVel = 0
+    this.pitchVel = 0
+    this.updateDeckHeuristic()
+    if (instant) {
+      this.curYaw = this.goalYaw
+      this.curPitch = this.goalPitch
+      this.curZoom = this.goalZoom
+      this.computeCameraGoal(this.lastHatchProgress)
+      this.curCamPos.copy(this.goalCamPos)
+      this.curCamTarget.copy(this.goalCamTarget)
+    }
+  }
+
+  getCameraView(): { yaw: number; pitch: number; zoom: number } {
+    return { yaw: this.goalYaw, pitch: this.goalPitch, zoom: this.goalZoom }
+  }
+
+  resetCamera(instant = false): void {
+    this.setCameraView(0, 0, this.getDefaultZoom(), instant)
+  }
+
   private computeCameraGoal(hatchProgress: number): void {
     const aspect = this.camera.aspect
     const vRad = THREE.MathUtils.degToRad(this.camera.fov * 0.5)
     const tanHalf = Math.tan(vRad)
     const deployP = heavyDoorEase(hatchProgress)
 
+    let baseDist: number
     if (this.isWideLayout) {
-      // Desktop widescreen: seated INSIDE the Star Wars wrap-around 5-face cockpit!
       const needWidth = THREE.MathUtils.lerp(4.65, 10.6, deployP)
-      const needHeight = THREE.MathUtils.lerp(8.5, 8.9, deployP)
-      const dist = Math.max(needHeight / (2 * tanHalf), needWidth / (2 * tanHalf * aspect))
-      if (deployP > 0.35 && this.activeDeck === 'up') {
-        this.goalCamPos.set(0, -0.55, dist * 0.76)
-        this.goalCamTarget.set(0, 3.85, 2.35)
-      } else if (deployP > 0.35 && this.activeDeck === 'down') {
-        this.goalCamPos.set(0, 0.65, dist * 0.78)
-        this.goalCamTarget.set(0, -3.55, 1.75)
-      } else {
-        this.goalCamPos.set(0, 0.12, dist * THREE.MathUtils.lerp(1.06, 0.86, deployP) + 0.45)
-        this.goalCamTarget.set(0, 0.04, THREE.MathUtils.lerp(0.85, 0.2, deployP))
-      }
+      const needHeight = THREE.MathUtils.lerp(8.5, 9.0, deployP)
+      baseDist = Math.max(needHeight / (2 * tanHalf), needWidth / (2 * tanHalf * aspect))
     } else if (hatchProgress < 0.3) {
-      // Mobile portrait sealed compact view: frame Passcode + Retina + Sigil + Gears clearly
-      const dist = Math.max(8.45 / (2 * tanHalf), 4.65 / (2 * tanHalf * aspect))
-      this.goalCamPos.set(0, 0.1, dist + 0.7)
-      this.goalCamTarget.set(0, 0.02, 0.85)
-    } else if (this.activeDeck === 'left') {
-      // Seated INSIDE cockpit center, turning head LEFT to see LeftDoor + angled Star Wars Port Extension Wing!
-      const seatZ = Math.max(7.9 / (2 * tanHalf), 3.65 / (2 * tanHalf * aspect)) * 0.86 + 0.5
-      this.goalCamPos.set(0.45, 0.08, seatZ)
-      this.goalCamTarget.set(-3.35, -0.02, 2.25)
-    } else if (this.activeDeck === 'right') {
-      // Seated INSIDE cockpit center, turning head RIGHT to see RightDoor + angled Star Wars Stbd Extension Wing!
-      const seatZ = Math.max(7.9 / (2 * tanHalf), 3.65 / (2 * tanHalf * aspect)) * 0.86 + 0.5
-      this.goalCamPos.set(-0.45, 0.08, seatZ)
-      this.goalCamTarget.set(3.35, -0.02, 2.25)
-    } else if (this.activeDeck === 'up') {
-      // Seated INSIDE cockpit center, tilting head UP toward deep Overhead Canopy (Hyperdrive + Knobs + Limiter + Toggles)
-      const seatZ = Math.max(7.8 / (2 * tanHalf), 4.35 / (2 * tanHalf * aspect)) * 0.84 + 0.35
-      this.goalCamPos.set(0, -1.15, seatZ)
-      this.goalCamTarget.set(0, 3.8, 2.25)
-    } else if (this.activeDeck === 'down') {
-      // Seated INSIDE cockpit center, tilting head DOWN toward Lower Deck Throttles & Footwell Pedals
-      const seatZ = Math.max(7.8 / (2 * tanHalf), 4.35 / (2 * tanHalf * aspect)) * 0.86 + 0.35
-      this.goalCamPos.set(0, 0.95, seatZ)
-      this.goalCamTarget.set(0, -3.55, 1.65)
+      baseDist = Math.max(8.5 / (2 * tanHalf), 4.75 / (2 * tanHalf * aspect)) + 0.6
     } else {
-      // Seated INSIDE cockpit center straight ahead (surrounded by all 5 faces!)
-      const seatZ = Math.max(8.2 / (2 * tanHalf), 4.55 / (2 * tanHalf * aspect)) * 0.88 + 0.4
-      this.goalCamPos.set(0, 0.12, seatZ)
-      this.goalCamTarget.set(0, 0.04, 0)
+      baseDist = Math.max(8.3 / (2 * tanHalf), 4.65 / (2 * tanHalf * aspect))
     }
+
+    const camZ = baseDist * this.curZoom
+    const camX = -Math.sin(this.curYaw) * 0.55
+    const camY = 0.12 - Math.sin(this.curPitch) * 0.95
+
+    const cosP = Math.cos(this.curPitch)
+    const lx = Math.sin(this.curYaw) * cosP
+    const ly = Math.sin(this.curPitch)
+    const lz = -Math.cos(this.curYaw) * cosP
+
+    this.goalCamPos.set(camX, camY, camZ)
+    this.goalCamTarget.set(camX + lx * 8, camY + ly * 8, camZ + lz * 8)
   }
 
   setDeck(deck: DeckView, instant = false): void {
     this.activeDeck = deck
-    this.computeCameraGoal(this.lastHatchProgress)
-    if (instant) {
-      this.curCamPos.copy(this.goalCamPos)
-      this.curCamTarget.copy(this.goalCamTarget)
+    const defZ = this.getDefaultZoom()
+    if (deck === 'left') {
+      this.setCameraView(-0.36, 0, this.isWideLayout ? defZ : Math.max(this.goalZoom, 1.22), instant)
+    } else if (deck === 'right') {
+      this.setCameraView(0.36, 0, this.isWideLayout ? defZ : Math.max(this.goalZoom, 1.22), instant)
+    } else if (deck === 'up') {
+      this.setCameraView(0, 0.48, Math.min(this.goalZoom, defZ), instant)
+    } else if (deck === 'down') {
+      this.setCameraView(0, -0.45, Math.min(this.goalZoom, defZ), instant)
+    } else {
+      this.setCameraView(0, 0, defZ, instant)
     }
+    this.activeDeck = deck
   }
 
   getDeck(): DeckView {
@@ -1597,9 +1665,14 @@ export class CockpitScene {
     const h = Math.max(1, this.container.clientHeight)
     const aspect = w / h
 
+    const wasWide = this.isWideLayout
     this.camera.aspect = aspect
     this.isWideLayout = aspect >= 1.05
     this.camera.fov = this.isWideLayout ? 56 : 58
+    if (wasWide !== this.isWideLayout && Math.abs(this.goalYaw) < 0.05 && Math.abs(this.goalPitch) < 0.05) {
+      this.goalZoom = this.getDefaultZoom()
+      this.curZoom = this.goalZoom
+    }
 
     this.computeCameraGoal(this.lastHatchProgress)
     this.curCamPos.copy(this.goalCamPos)
@@ -1622,9 +1695,9 @@ export class CockpitScene {
     this.leftDoor.update(dt, state)
     this.rightDoor.update(dt, state)
 
-    // Deploy 5-Face Overhead Canopy (angled downward toward pilot) & Footwell Floor Deck
+    // Deploy 5-Face Overhead Canopy (tilted closer toward pilot for ergonomics) & Footwell Floor Deck
     this.overheadPivot.visible = state.hatch.progress > 0.24
-    this.overheadPivot.rotation.x = THREE.MathUtils.lerp(-1.25, -0.26, deployP)
+    this.overheadPivot.rotation.x = THREE.MathUtils.lerp(-1.25, -0.36, deployP)
 
     this.footwellPivot.visible = state.hatch.progress > 0.24
     this.footwellPivot.rotation.x = THREE.MathUtils.lerp(1.25, -0.06, deployP)
@@ -1895,9 +1968,35 @@ export class CockpitScene {
       }
     }
 
-    // Smooth camera glide between closed / left / center / right / 3-wing panoramic views
+    // Free-camera flick inertia & smooth yaw/pitch/zoom glide
+    if (Math.abs(this.yawVel) > 0.005 || Math.abs(this.pitchVel) > 0.005) {
+      const closedLimit = state.hatch.progress < 0.3 ? 0.48 : null
+      this.goalYaw = THREE.MathUtils.clamp(
+        this.goalYaw + this.yawVel * dt,
+        closedLimit !== null ? -closedLimit : CAM_YAW_MIN,
+        closedLimit !== null ? closedLimit : CAM_YAW_MAX,
+      )
+      this.goalPitch = THREE.MathUtils.clamp(
+        this.goalPitch + this.pitchVel * dt,
+        closedLimit !== null ? -closedLimit : CAM_PITCH_MIN,
+        closedLimit !== null ? closedLimit : CAM_PITCH_MAX,
+      )
+      const damp = Math.exp(-10 * dt)
+      this.yawVel *= damp
+      this.pitchVel *= damp
+      this.updateDeckHeuristic()
+    } else {
+      this.yawVel = 0
+      this.pitchVel = 0
+    }
+
+    const camRate = Math.min(1, dt * 11)
+    this.curYaw += (this.goalYaw - this.curYaw) * camRate
+    this.curPitch += (this.goalPitch - this.curPitch) * camRate
+    this.curZoom += (this.goalZoom - this.curZoom) * camRate
+
     this.computeCameraGoal(state.hatch.progress)
-    const lerpRate = Math.min(1, dt * 8.5)
+    const lerpRate = Math.min(1, dt * 11)
     this.curCamPos.lerp(this.goalCamPos, lerpRate)
     this.curCamTarget.lerp(this.goalCamTarget, lerpRate)
 

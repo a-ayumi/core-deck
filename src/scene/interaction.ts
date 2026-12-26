@@ -9,9 +9,37 @@ interface ActivePointer {
   startY: number
   lastX: number
   lastY: number
+  lastTime: number
   movedDist: number
   initialVal: number
+  pendingTap: boolean
+  spinVelEma: number
   swipedToggles: Set<number>
+}
+
+const TAP_DRAG_THRESHOLD = 11
+
+const IMMEDIATE_DRAG_EXACT = new Set([
+  'pressure',
+  'dial',
+  'crank',
+  'gear-stick',
+  'sword',
+  'limiter',
+  'hyperdrive',
+  'revolver-cylinder',
+  'visor',
+  'vent',
+])
+
+function isImmediateDragControl(id: string): boolean {
+  return (
+    IMMEDIATE_DRAG_EXACT.has(id) ||
+    id.startsWith('throttle:') ||
+    id.startsWith('power-dist:') ||
+    id.startsWith('overhead-knob:') ||
+    id.startsWith('toggle:')
+  )
 }
 
 function resolveGearFromLocalPoint(lx: number, ly: number): GearPosition {
@@ -30,6 +58,10 @@ export class CockpitInteraction {
   private tmpOrigin = new THREE.Vector3()
   private tmpPlane = new THREE.Plane()
   private pointers = new Map<number, ActivePointer>()
+  private pinchActive = false
+  private lastPinchDist = 0
+  private lastPinchMidX = 0
+  private lastPinchMidY = 0
   private scene: CockpitScene
   private engine: CockpitEngine
   private onFirstGesture: () => void
@@ -49,9 +81,22 @@ export class CockpitInteraction {
     this.el = scene.renderer.domElement
 
     this.el.addEventListener('pointerdown', this.onDown)
+    this.el.addEventListener('wheel', this.onWheel, { passive: false })
+    this.el.addEventListener('contextmenu', this.onContextMenu)
     window.addEventListener('pointermove', this.onMove)
     window.addEventListener('pointerup', this.onUp)
     window.addEventListener('pointercancel', this.onUp)
+  }
+
+  private onContextMenu = (e: MouseEvent): void => {
+    e.preventDefault()
+  }
+
+  private onWheel = (e: WheelEvent): void => {
+    e.preventDefault()
+    this.onFirstGesture()
+    if (e.deltaY === 0) return
+    this.scene.zoomCamera(1 + Math.sign(e.deltaY) * 0.09)
   }
 
   private hitResult(clientX: number, clientY: number): { id: string; point: THREE.Vector3 } | null {
@@ -90,7 +135,6 @@ export class CockpitInteraction {
       gateObj.worldToLocal(this.tmpVec)
       return { lx: this.tmpVec.x, ly: this.tmpVec.y }
     }
-    // Intersect pointer ray with the angled 3D plane of the open LeftDoor H-gate
     const rect = this.el.getBoundingClientRect()
     this.ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1
     this.ndc.y = -((clientY - rect.top) / rect.height) * 2 + 1
@@ -106,34 +150,23 @@ export class CockpitInteraction {
     return { lx: 0, ly: 0 }
   }
 
-  private onDown = (e: PointerEvent): void => {
-    this.onFirstGesture()
-    const hit = this.hitResult(e.clientX, e.clientY)
-    if (!hit) {
-      // Allow horizontal swipe on empty canvas to turn pilot head left/center/right
-      if (this.engine.getState().hatch.open && !this.scene.isWide()) {
-        this.pointers.set(e.pointerId, {
-          controlId: 'camera-pan',
-          startX: e.clientX,
-          startY: e.clientY,
-          lastX: e.clientX,
-          lastY: e.clientY,
-          movedDist: 0,
-          initialVal: 0,
-          swipedToggles: new Set<number>(),
-        })
-      }
-      return
+  private initPinchFromActivePointers(): void {
+    const arr = Array.from(this.pointers.values())
+    if (arr.length < 2) return
+    const p1 = arr[0]
+    const p2 = arr[1]
+    this.pinchActive = true
+    this.lastPinchDist = Math.max(12, Math.hypot(p2.lastX - p1.lastX, p2.lastY - p1.lastY))
+    this.lastPinchMidX = (p1.lastX + p2.lastX) * 0.5
+    this.lastPinchMidY = (p1.lastY + p2.lastY) * 0.5
+    // Cancel pending taps when entering 2-finger pinch/pan
+    for (const p of arr) {
+      p.pendingTap = false
+      p.controlId = 'camera-look'
     }
-    const controlId = hit.id
+  }
 
-    e.preventDefault()
-    try {
-      this.el.setPointerCapture(e.pointerId)
-    } catch {
-      // Ignore synthetic events
-    }
-
+  private executeTapControl(controlId: string): void {
     if (controlId.startsWith('auth-key:')) {
       this.engine.pressAuthKey(controlId.slice(9))
       return
@@ -148,32 +181,12 @@ export class CockpitInteraction {
     }
 
     const s = this.engine.getState()
-    let initialVal = 0
-    if (controlId === 'throttle:L') initialVal = s.throttleL
-    else if (controlId === 'throttle:R') initialVal = s.throttleR
-    else if (controlId === 'pressure') initialVal = s.pressure.value
-    else if (controlId === 'sword') initialVal = s.sword.depth
-    else if (controlId === 'limiter') initialVal = s.limiter.pull
-    else if (controlId === 'hyperdrive') initialVal = s.hyperdrive.lever
-    else if (controlId.startsWith('power-dist:')) {
-      const idx = Number(controlId.split(':')[1])
-      initialVal = s.powerDist[idx] ?? 0.5
-    }
-
-    const swipedToggles = new Set<number>()
-    if (controlId.startsWith('toggle:')) {
-      const idx = Number(controlId.split(':')[1])
-      this.engine.flipToggle(idx)
-      swipedToggles.add(idx)
-    } else if (controlId.startsWith('overhead-toggle:')) {
-      const idx = Number(controlId.split(':')[1])
-      this.engine.flipOverheadToggle(idx)
+    if (controlId.startsWith('overhead-toggle:')) {
+      this.engine.flipOverheadToggle(Number(controlId.split(':')[1]))
     } else if (controlId.startsWith('aux-btn:')) {
-      const idx = Number(controlId.split(':')[1])
-      this.engine.pressAuxButton(idx)
+      this.engine.pressAuxButton(Number(controlId.split(':')[1]))
     } else if (controlId.startsWith('weapon-toggle:')) {
-      const idx = Number(controlId.split(':')[1])
-      this.engine.flipWeaponToggle(idx)
+      this.engine.flipWeaponToggle(Number(controlId.split(':')[1]))
     } else if (controlId === 'cannon-fire') {
       this.engine.fireCannon()
     } else if (controlId === 'pedal:L') {
@@ -213,6 +226,99 @@ export class CockpitInteraction {
     } else if (controlId === 'revolver-fire') {
       this.engine.fireRevolver()
     }
+  }
+
+  private onDown = (e: PointerEvent): void => {
+    this.onFirstGesture()
+    e.preventDefault()
+    try {
+      this.el.setPointerCapture(e.pointerId)
+    } catch {
+      // Ignore synthetic events
+    }
+
+    const now = performance.now()
+    // Non-left mouse button always pans the free camera
+    if (e.pointerType === 'mouse' && e.button !== 0) {
+      this.pointers.set(e.pointerId, {
+        controlId: 'camera-look',
+        startX: e.clientX,
+        startY: e.clientY,
+        lastX: e.clientX,
+        lastY: e.clientY,
+        lastTime: now,
+        movedDist: 0,
+        initialVal: 0,
+        pendingTap: false,
+        spinVelEma: 0,
+        swipedToggles: new Set<number>(),
+      })
+      return
+    }
+
+    // Second finger starts pinch-zoom + 2-finger pan anywhere
+    if (this.pointers.size >= 1) {
+      this.pointers.set(e.pointerId, {
+        controlId: 'camera-look',
+        startX: e.clientX,
+        startY: e.clientY,
+        lastX: e.clientX,
+        lastY: e.clientY,
+        lastTime: now,
+        movedDist: 0,
+        initialVal: 0,
+        pendingTap: false,
+        spinVelEma: 0,
+        swipedToggles: new Set<number>(),
+      })
+      if (this.pointers.size === 2) {
+        this.initPinchFromActivePointers()
+      }
+      return
+    }
+
+    const hit = this.hitResult(e.clientX, e.clientY)
+    if (!hit) {
+      this.pointers.set(e.pointerId, {
+        controlId: 'camera-look',
+        startX: e.clientX,
+        startY: e.clientY,
+        lastX: e.clientX,
+        lastY: e.clientY,
+        lastTime: now,
+        movedDist: 0,
+        initialVal: 0,
+        pendingTap: false,
+        spinVelEma: 0,
+        swipedToggles: new Set<number>(),
+      })
+      return
+    }
+
+    const controlId = hit.id
+    const s = this.engine.getState()
+    let initialVal = 0
+    if (controlId === 'throttle:L') initialVal = s.throttleL
+    else if (controlId === 'throttle:R') initialVal = s.throttleR
+    else if (controlId === 'pressure') initialVal = s.pressure.value
+    else if (controlId === 'sword') initialVal = s.sword.depth
+    else if (controlId === 'limiter') initialVal = s.limiter.pull
+    else if (controlId === 'hyperdrive') initialVal = s.hyperdrive.lever
+    else if (controlId.startsWith('power-dist:')) {
+      const idx = Number(controlId.split(':')[1])
+      initialVal = s.powerDist[idx] ?? 0.5
+    }
+
+    const swipedToggles = new Set<number>()
+    let pendingTap = false
+    if (controlId.startsWith('toggle:')) {
+      const idx = Number(controlId.split(':')[1])
+      this.engine.flipToggle(idx)
+      swipedToggles.add(idx)
+    } else if (!isImmediateDragControl(controlId) && !controlId.startsWith('core-rack:')) {
+      // Deferred tap: if user drags > 11px, seamlessly converts to camera-look!
+      pendingTap = true
+    }
 
     this.pointers.set(e.pointerId, {
       controlId,
@@ -220,8 +326,11 @@ export class CockpitInteraction {
       startY: e.clientY,
       lastX: e.clientX,
       lastY: e.clientY,
+      lastTime: now,
       movedDist: 0,
       initialVal,
+      pendingTap,
+      spinVelEma: 0,
       swipedToggles,
     })
   }
@@ -230,11 +339,48 @@ export class CockpitInteraction {
     const p = this.pointers.get(e.pointerId)
     if (!p) return
 
+    const now = performance.now()
+    const dt = Math.max(0.008, (now - p.lastTime) / 1000)
     const dx = e.clientX - p.lastX
     const dy = e.clientY - p.lastY
     p.lastX = e.clientX
     p.lastY = e.clientY
+    p.lastTime = now
     p.movedDist += Math.hypot(dx, dy)
+
+    // 2-finger pinch-zoom + 2-finger pan
+    if (this.pinchActive && this.pointers.size >= 2) {
+      const arr = Array.from(this.pointers.values())
+      const p1 = arr[0]
+      const p2 = arr[1]
+      const dist = Math.max(12, Math.hypot(p2.lastX - p1.lastX, p2.lastY - p1.lastY))
+      const midX = (p1.lastX + p2.lastX) * 0.5
+      const midY = (p1.lastY + p2.lastY) * 0.5
+      const ratio = this.lastPinchDist / dist
+      const mdx = midX - this.lastPinchMidX
+      const mdy = midY - this.lastPinchMidY
+      this.lastPinchDist = dist
+      this.lastPinchMidX = midX
+      this.lastPinchMidY = midY
+      this.scene.zoomCamera(ratio)
+      this.scene.panCamera(-mdx * 0.0028, mdy * 0.0028, false)
+      this.onDeckChange?.()
+      return
+    }
+
+    // Deferred tap converts smoothly into free-camera look on drag!
+    if (p.pendingTap && p.movedDist > TAP_DRAG_THRESHOLD) {
+      p.pendingTap = false
+      p.controlId = 'camera-look'
+    }
+
+    if (p.controlId === 'camera-look') {
+      this.scene.panCamera(-dx * 0.0032, dy * 0.0032, true)
+      this.onDeckChange?.()
+      return
+    }
+
+    if (p.pendingTap) return
 
     const s = this.engine.getState()
 
@@ -298,7 +444,10 @@ export class CockpitInteraction {
         this.engine.setSwordDrag(p.initialVal + dragDelta)
       }
     } else if (p.controlId === 'revolver-cylinder') {
-      this.engine.spinRevolver((dx - dy * 0.7) * 0.045)
+      const deltaRad = (dx - dy * 0.7) * 0.048
+      const instVel = deltaRad / dt
+      p.spinVelEma = p.spinVelEma * 0.55 + instVel * 0.45
+      this.engine.spinRevolver(deltaRad, THREE.MathUtils.clamp(p.spinVelEma, -60, 60))
     }
   }
 
@@ -307,28 +456,23 @@ export class CockpitInteraction {
     if (!p) return
     this.pointers.delete(e.pointerId)
 
-    const isTap = p.movedDist < 16
+    if (this.pinchActive) {
+      if (this.pointers.size < 2) {
+        this.pinchActive = false
+      }
+      return
+    }
 
-    if (p.controlId === 'camera-pan') {
-      const dx = e.clientX - p.startX
-      const dy = e.clientY - p.startY
-      const cur = this.scene.getDeck()
-      if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.1) {
-        if (dx > 0) {
-          this.scene.setDeck(cur === 'right' ? 'center' : 'left')
-        } else {
-          this.scene.setDeck(cur === 'left' ? 'center' : 'right')
-        }
-        this.onDeckChange?.()
-      } else if (Math.abs(dy) > 48 && Math.abs(dy) > Math.abs(dx) * 1.1) {
-        if (dy > 0) {
-          // Swipe down -> tilt head UP toward Overhead Canopy (or back to center from down)
-          this.scene.setDeck(cur === 'down' ? 'center' : 'up')
-        } else {
-          // Swipe up -> tilt head DOWN toward Footwell Pedals (or back to center from up)
-          this.scene.setDeck(cur === 'up' ? 'center' : 'down')
-        }
-        this.onDeckChange?.()
+    if (p.controlId === 'camera-look') {
+      this.onDeckChange?.()
+      return
+    }
+
+    const isTap = p.movedDist <= TAP_DRAG_THRESHOLD
+    if (p.pendingTap) {
+      if (isTap) {
+        this.onFirstGesture()
+        this.executeTapControl(p.controlId)
       }
       return
     }
@@ -391,15 +535,26 @@ export class CockpitInteraction {
       } else {
         this.engine.releaseSwordDrag()
       }
-    } else if (p.controlId === 'revolver-cylinder' && isTap) {
+    } else if (p.controlId === 'revolver-cylinder') {
       const s = this.engine.getState()
-      if (s.revolver.open) this.engine.loadRevolverRound()
-      else this.engine.spinRevolver(1)
+      if (isTap) {
+        if (Math.abs(s.revolver.spinVelocity) > 6) {
+          this.engine.brakeRevolver()
+        } else if (s.revolver.open) {
+          this.engine.loadRevolverRound()
+        } else {
+          this.engine.spinRevolver(0.45, 26)
+        }
+      } else if (Math.abs(p.spinVelEma) > 2) {
+        this.engine.spinRevolver(0, THREE.MathUtils.clamp(p.spinVelEma * 1.15, -64, 64))
+      }
     }
   }
 
   dispose(): void {
     this.el.removeEventListener('pointerdown', this.onDown)
+    this.el.removeEventListener('wheel', this.onWheel)
+    this.el.removeEventListener('contextmenu', this.onContextMenu)
     window.removeEventListener('pointermove', this.onMove)
     window.removeEventListener('pointerup', this.onUp)
     window.removeEventListener('pointercancel', this.onUp)

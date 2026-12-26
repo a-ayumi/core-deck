@@ -97,3 +97,18 @@ export const LOCK_LEVER_SPEED = 6.0
 export const OVERDRIVE_HEAT_RATE = 10.2
 export const PASSIVE_COOL_RATE = 7.5
 export const OVERLOAD_COOL_RATE = 1.5
+
+export const CAM_YAW_MIN = -1.28
+export const CAM_YAW_MAX = 1.28
+export const CAM_PITCH_MIN = -0.88
+export const CAM_PITCH_MAX = 0.92
+export const CAM_ZOOM_MIN = 0.68
+export const CAM_ZOOM_MAX = 1.95
+export const CAM_DEFAULT_ZOOM_PORTRAIT = 1.16
+export const CAM_DEFAULT_ZOOM_WIDE = 1.06
+
+export const REVOLVER_MAX_SPIN = 64.0
+export const REVOLVER_FRICTION_OPEN = 0.36
+export const REVOLVER_FRICTION_CLOSED = 0.62
+export const REVOLVER_TAP_IMPULSE = 26.0
+

@@ -20,6 +20,10 @@ import {
   PRESSURE_TARGET_MIN,
   RETINA_SCAN_SPEED,
   REVOLVER_CHAMBERS,
+  REVOLVER_FRICTION_CLOSED,
+  REVOLVER_FRICTION_OPEN,
+  REVOLVER_MAX_SPIN,
+  REVOLVER_TAP_IMPULSE,
   SHIFT_ORDER,
   SWORD_CLAMP_SPEED,
   SWORD_SURGE_DURATION,
@@ -74,6 +78,10 @@ export class CockpitEngine {
   private gearDragging = false
   private swordDragging = false
   private lastCylinderTickStep = 0
+  private lastDialTickStep = 0
+  private lastPressureTickStep = 0
+  private lastPowerDistStep: [number, number, number] = [7, 6, 5]
+  private lastSwordSlideStep = 0
 
   constructor() {
     this.state = {
@@ -208,6 +216,7 @@ export class CockpitEngine {
       uptime: 0,
       quality: 'high',
       muted: false,
+      hapticsEnabled: true,
     }
     this.recomputeStatus()
   }
@@ -233,6 +242,10 @@ export class CockpitEngine {
 
   setMuted(muted: boolean): void {
     this.state.muted = muted
+  }
+
+  setHapticsEnabled(enabled: boolean): void {
+    this.state.hapticsEnabled = enabled
   }
 
   setToggle(index: number, value: boolean): void {
@@ -504,6 +517,11 @@ export class CockpitEngine {
     const d = clamp(depth01, 0, 1)
     this.state.sword.depth = d
     this.state.sword.targetDepth = d
+    const step = Math.floor(d / 0.14)
+    if (step !== this.lastSwordSlideStep) {
+      this.lastSwordSlideStep = step
+      this.emit({ type: 'SWORD_SLIDE_TICK', depth: d })
+    }
   }
 
   releaseSwordDrag(): void {
@@ -626,21 +644,38 @@ export class CockpitEngine {
     return count
   }
 
-  spinRevolver(deltaRad: number): void {
+  spinRevolver(deltaRad: number, impulseVel?: number): void {
     const rev = this.state.revolver
-    if (rev.open) {
-      rev.cylinderAngle += deltaRad
-      rev.spinVelocity = clamp(deltaRad * 14, -22, 22)
-      const step = Math.floor(rev.cylinderAngle / CHAMBER_STEP)
-      if (step !== this.lastCylinderTickStep) {
-        this.lastCylinderTickStep = step
-        this.emit({ type: 'REVOLVER_SPIN_TICK' })
+    rev.cylinderAngle += deltaRad
+    const addedVel = impulseVel !== undefined ? impulseVel : deltaRad * 26
+    if (Math.abs(addedVel) > 0.01) {
+      if (Math.sign(addedVel) === Math.sign(rev.spinVelocity) && Math.abs(rev.spinVelocity) > 2) {
+        rev.spinVelocity = clamp(rev.spinVelocity + addedVel * 0.65, -REVOLVER_MAX_SPIN, REVOLVER_MAX_SPIN)
+      } else {
+        let target = clamp(addedVel, -REVOLVER_MAX_SPIN, REVOLVER_MAX_SPIN)
+        if (Math.abs(addedVel) > 8 && Math.abs(target) < 18) {
+          target = Math.sign(target) * Math.max(18, REVOLVER_TAP_IMPULSE * 0.7)
+        }
+        rev.spinVelocity = target
       }
-    } else {
-      const dir = deltaRad >= 0 ? 1 : -1
-      rev.activeIndex = (rev.activeIndex + dir + REVOLVER_CHAMBERS) % REVOLVER_CHAMBERS
-      this.emit({ type: 'REVOLVER_SPIN_TICK' })
     }
+    const step = Math.floor(rev.cylinderAngle / CHAMBER_STEP)
+    if (step !== this.lastCylinderTickStep) {
+      this.lastCylinderTickStep = step
+      rev.activeIndex = ((-step % REVOLVER_CHAMBERS) + REVOLVER_CHAMBERS) % REVOLVER_CHAMBERS
+      this.emit({ type: 'REVOLVER_SPIN_TICK', speed: Math.abs(rev.spinVelocity) })
+    }
+  }
+
+  brakeRevolver(): void {
+    const rev = this.state.revolver
+    rev.spinVelocity = 0
+    const snapped =
+      ((-Math.round(rev.cylinderAngle / CHAMBER_STEP) % REVOLVER_CHAMBERS) + REVOLVER_CHAMBERS) %
+      REVOLVER_CHAMBERS
+    rev.activeIndex = snapped
+    this.emit({ type: 'REVOLVER_BRAKE' })
+    this.recomputeStatus()
   }
 
   fireRevolver(): boolean {
@@ -695,6 +730,11 @@ export class CockpitEngine {
     const f = clamp(freq, 0, 1)
     this.state.dial.freq = f
     this.state.dial.angle = f * Math.PI * 2
+    const step = Math.floor(f * 24)
+    if (step !== this.lastDialTickStep) {
+      this.lastDialTickStep = step
+      this.emit({ type: 'DIAL_TICK', value: f })
+    }
     const wasLocked = this.state.dial.locked
     const nowLocked = Math.abs(f - this.state.dial.targetFreq) <= DIAL_LOCK_TOLERANCE
     this.state.dial.locked = nowLocked
@@ -707,6 +747,11 @@ export class CockpitEngine {
   setPressure(value: number): void {
     const v = clamp(value, 0, 1)
     this.state.pressure.value = v
+    const step = Math.floor(v * 12)
+    if (step !== this.lastPressureTickStep) {
+      this.lastPressureTickStep = step
+      this.emit({ type: 'PRESSURE_TICK', value: v })
+    }
     this.state.pressure.inZone = v >= this.state.pressure.targetMin && v <= this.state.pressure.targetMax
     this.recomputeStatus()
   }
@@ -1214,29 +1259,30 @@ export class CockpitEngine {
       sw.surgeTimer = Math.max(0, sw.surgeTimer - dt)
     }
 
-    // Revolver swing-out, cylinder spin inertia, hammer & muzzle flash decay
+    // Revolver swing-out, fidget-spinner cylinder inertia (open & closed!), hammer & muzzle flash decay
     const rev = s.revolver
     const openTarget = rev.open ? 1 : 0
     rev.openProgress += clamp(openTarget - rev.openProgress, -6.8 * dt, 6.8 * dt)
-    if (rev.open) {
-      if (Math.abs(rev.spinVelocity) > 0.04) {
-        rev.cylinderAngle += rev.spinVelocity * dt
-        rev.spinVelocity *= Math.exp(-2.8 * dt)
-        const step = Math.floor(rev.cylinderAngle / CHAMBER_STEP)
-        if (step !== this.lastCylinderTickStep) {
-          this.lastCylinderTickStep = step
-          this.emit({ type: 'REVOLVER_SPIN_TICK' })
-        }
-      } else {
-        rev.spinVelocity = 0
+    if (Math.abs(rev.spinVelocity) > 0.14) {
+      rev.cylinderAngle += rev.spinVelocity * dt
+      const baseDrag = rev.open ? REVOLVER_FRICTION_OPEN : REVOLVER_FRICTION_CLOSED
+      const drag = Math.abs(rev.spinVelocity) < 2.8 ? baseDrag + 0.85 : baseDrag
+      rev.spinVelocity *= Math.exp(-drag * dt)
+      const step = Math.floor(rev.cylinderAngle / CHAMBER_STEP)
+      if (step !== this.lastCylinderTickStep) {
+        this.lastCylinderTickStep = step
+        rev.activeIndex = ((-step % REVOLVER_CHAMBERS) + REVOLVER_CHAMBERS) % REVOLVER_CHAMBERS
+        this.emit({ type: 'REVOLVER_SPIN_TICK', speed: Math.abs(rev.spinVelocity) })
       }
     } else {
-      const targetAngle = -rev.activeIndex * CHAMBER_STEP
-      // Shortest circular delta
-      let diff = targetAngle - rev.cylinderAngle
-      while (diff > Math.PI) diff -= Math.PI * 2
-      while (diff < -Math.PI) diff += Math.PI * 2
-      rev.cylinderAngle += diff * Math.min(1, dt * 15)
+      rev.spinVelocity = 0
+      if (!rev.open) {
+        const targetAngle = -rev.activeIndex * CHAMBER_STEP
+        let diff = targetAngle - rev.cylinderAngle
+        while (diff > Math.PI) diff -= Math.PI * 2
+        while (diff < -Math.PI) diff += Math.PI * 2
+        rev.cylinderAngle += diff * Math.min(1, dt * 15)
+      }
     }
     rev.hammerCock = Math.max(0, rev.hammerCock - dt * 5.2)
     rev.muzzleFlash = Math.max(0, rev.muzzleFlash - dt * 7.5)
@@ -1402,10 +1448,10 @@ export class CockpitEngine {
   setPowerDist(index: number, value: number): void {
     if (index < 0 || index > 2) return
     const clamped = clamp(value, 0, 1)
-    const prevStep = Math.floor(this.state.powerDist[index] * 6)
     this.state.powerDist[index] = clamped
-    const nextStep = Math.floor(clamped * 6)
-    if (nextStep !== prevStep) {
+    const nextStep = Math.floor(clamped * 10)
+    if (nextStep !== this.lastPowerDistStep[index]) {
+      this.lastPowerDistStep[index] = nextStep
       this.emit({ type: 'POWER_DIST', index, value: clamped })
     }
   }

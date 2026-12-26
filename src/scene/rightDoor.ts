@@ -89,6 +89,7 @@ export class RightDoor {
   private triggerPivot!: THREE.Group
   private muzzleFlashMesh!: THREE.Mesh
   private muzzleFlashLight!: THREE.PointLight
+  private spinBlurRingMat!: THREE.MeshBasicMaterial
   private triggerPull = 0
 
   private casings: SpentCasing[] = []
@@ -622,7 +623,18 @@ export class RightDoor {
       this.cylinderSpinGroup.add(shellGroup)
     }
 
-    this.addHitBox(this.cylinderSpinGroup, 'revolver-cylinder', 1.38, 1.38, 0.72, 0, 0, 0.12)
+    this.spinBlurRingMat = new THREE.MeshBasicMaterial({
+      color: 0xdcebf5,
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    })
+    const spinBlurRing = new THREE.Mesh(new THREE.RingGeometry(0.18, 0.62, 32), this.spinBlurRingMat)
+    spinBlurRing.position.z = 0.255
+    this.cylinderSpinGroup.add(spinBlurRing)
+
+    this.addHitBox(this.cylinderSpinGroup, 'revolver-cylinder', 1.46, 1.46, 0.78, 0, 0, 0.14)
     this.cranePivot.add(this.cylinderSpinGroup)
     bay.add(this.cranePivot)
 
@@ -646,7 +658,7 @@ export class RightDoor {
     const swLbl = makePlate('OPEN', 0.5, 0.16, '#ffcf5c', '#18140d')
     swLbl.position.set(0, -0.24, 0.088)
     swPanel.add(swLbl)
-    this.addHitBox(swPanel, 'revolver-swing', 0.62, 0.76, 0.56, 0, 0, 0.18)
+    this.addHitBox(swPanel, 'revolver-swing', 0.68, 0.84, 0.62, 0, 0, 0.2)
     bay.add(swPanel)
 
     // 2. LOAD / EJECT brass rack
@@ -667,7 +679,7 @@ export class RightDoor {
     const ammoLbl = makePlate('LOAD/EJ', 0.52, 0.16, '#ffd166', '#1c160c')
     ammoLbl.position.set(0, -0.24, 0.088)
     ammoPanel.add(ammoLbl)
-    this.addHitBox(ammoPanel, 'revolver-ammo', 0.64, 0.76, 0.56, 0, 0, 0.18)
+    this.addHitBox(ammoPanel, 'revolver-ammo', 0.7, 0.84, 0.62, 0, 0, 0.2)
     bay.add(ammoPanel)
 
     // 3. Sculpted curved steel FIRE trigger inside trigger guard
@@ -681,7 +693,7 @@ export class RightDoor {
     const fireLbl = makePlate('FIRE', 0.5, 0.16, '#ff4d4d', '#1d1012')
     fireLbl.position.set(0, -0.24, 0.088)
     firePanel.add(fireLbl)
-    this.addHitBox(firePanel, 'revolver-fire', 0.64, 0.78, 0.66, 0, 0, 0.22)
+    this.addHitBox(firePanel, 'revolver-fire', 0.7, 0.86, 0.72, 0, 0, 0.24)
     bay.add(firePanel)
 
     this.innerGroup.add(bay)
@@ -746,7 +758,7 @@ export class RightDoor {
       sw.group.scale.set(0.95, 0.95, 0.95)
       this.weaponTogglePivots.push(sw.pivot)
       this.weaponToggleLeds.push(sw.ledMat)
-      this.addHitBox(sw.group, `weapon-toggle:${idx}`, 0.42, 1.04, 0.62, 0, 0, 0.22)
+      this.addHitBox(sw.group, `weapon-toggle:${idx}`, 0.46, 1.12, 0.68, 0, 0, 0.24)
       armBay.add(sw.group)
     })
 
@@ -792,7 +804,7 @@ export class RightDoor {
     fireTag.position.set(0, -0.78, 0.09)
     canBay.add(fireTag)
 
-    this.addHitBox(canBay, 'cannon-fire', 1.38, 1.65, 0.72, 0, -0.08, 0.25)
+    this.addHitBox(canBay, 'cannon-fire', 1.48, 1.78, 0.78, 0, -0.08, 0.26)
     panel.add(canBay)
 
     // Lower Bay: Starboard Flank Louver, Wiring & Stencil
@@ -837,10 +849,10 @@ export class RightDoor {
     const t = this.time
 
     const p = heavyDoorEase(state.hatch.progress)
-    // Open into a 2-segment Star Wars wrap-around cockpit wall (+134° main + -34° inward side flank!)
-    this.pivot.rotation.y = THREE.MathUtils.lerp(0, 2.34, p)
+    // Open into an ergonomic 2-segment wrap-around cockpit wall (+127° main + -26° inward side flank)
+    this.pivot.rotation.y = THREE.MathUtils.lerp(0, 2.22, p)
     this.extPivot.visible = state.hatch.progress > 0.34
-    this.extPivot.rotation.y = THREE.MathUtils.lerp(-1.4, -0.62, p)
+    this.extPivot.rotation.y = THREE.MathUtils.lerp(-1.4, -0.46, p)
 
     // Animate 3-gang weapon toggles & Turbo-Laser Cannon pad
     const isDarkWeap = state.powerState === 'DARK'
@@ -933,6 +945,8 @@ export class RightDoor {
     this.cranePivot.position.x = -0.62 - rev.openProgress * 0.28
     this.cranePivot.position.z = 0.22 + rev.openProgress * 0.34
     this.cylinderSpinGroup.rotation.z = rev.cylinderAngle
+    const blurFrac = Math.max(0, Math.min(1, (Math.abs(rev.spinVelocity) - 10) / 36))
+    this.spinBlurRingMat.opacity = blurFrac * 0.42
 
     for (let i = 0; i < REVOLVER_CHAMBERS; i++) {
       const ch = rev.chambers[i]

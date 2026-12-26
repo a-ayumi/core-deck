@@ -173,6 +173,7 @@ export interface CockpitState {
   uptime: number
   quality: QualityMode
   muted: boolean
+  hapticsEnabled: boolean
 }
 
 export type CockpitEvent =
@@ -193,6 +194,8 @@ export type CockpitEvent =
   | { type: 'CORE_REMOVE'; coreId: CoreId }
   | { type: 'CORE_LOCK'; locked: boolean; coreId: CoreId | null }
   | { type: 'DIAL_LOCK'; locked: boolean }
+  | { type: 'DIAL_TICK'; value: number }
+  | { type: 'PRESSURE_TICK'; value: number }
   | { type: 'CRANK_TICK'; charge: number }
   | { type: 'SAFETY_COVER'; open: boolean }
   | { type: 'IGNITION'; powerState: PowerState }
@@ -202,11 +205,13 @@ export type CockpitEvent =
   | { type: 'SWORD_LOCK' }
   | { type: 'SWORD_DRAW' }
   | { type: 'SWORD_SURGE' }
+  | { type: 'SWORD_SLIDE_TICK'; depth: number }
   | { type: 'REVOLVER_OPEN'; spentEjected: number }
   | { type: 'REVOLVER_CLOSE' }
   | { type: 'REVOLVER_LOAD'; chamber: number; loadedCount: number }
   | { type: 'REVOLVER_EJECT'; count: number }
-  | { type: 'REVOLVER_SPIN_TICK' }
+  | { type: 'REVOLVER_SPIN_TICK'; speed?: number }
+  | { type: 'REVOLVER_BRAKE' }
   | { type: 'REVOLVER_FIRE'; chamber: number; remaining: number }
   | { type: 'REVOLVER_DRY_FIRE'; chamber: number }
   | { type: 'THROTTLE_DETENT'; side: 'L' | 'R'; value: number }

@@ -22,23 +22,36 @@
         </div>
         <div class="ctrl-group">
           <button id="btn-hatch" type="button" class="hud-btn hatch-btn" title="装甲ハッチ開閉">OPEN</button>
-          <div id="wing-switch" class="wing-switch hidden">
+          <button id="btn-zoom-out" type="button" class="hud-btn icon-btn" title="ズームアウト">−</button>
+          <button id="btn-zoom-in" type="button" class="hud-btn icon-btn" title="ズームイン">+</button>
+          <button id="btn-cam-reset" type="button" class="hud-btn icon-btn" title="視点リセット">⌖</button>
+          <button id="btn-sfx" type="button" class="hud-btn" title="音切替">SFX</button>
+          <button id="btn-vib" type="button" class="hud-btn active" title="バイブ切替">VIB</button>
+          <button id="btn-menu" type="button" class="hud-btn icon-btn" title="メニュー">≡</button>
+        </div>
+      </header>
+
+      <aside id="hud-drawer" class="hud-drawer hidden" aria-label="メニュー">
+        <div id="wing-switch" class="drawer-section hidden">
+          <span class="drawer-label">VIEW</span>
+          <div class="drawer-row">
             <button id="btn-wing-u" type="button" class="hud-btn wing-btn" title="天井オーバーヘッド">U</button>
             <button id="btn-wing-l" type="button" class="hud-btn wing-btn" title="左ドア">L</button>
             <button id="btn-wing-c" type="button" class="hud-btn wing-btn active" title="正面">C</button>
             <button id="btn-wing-r" type="button" class="hud-btn wing-btn" title="右ドア">R</button>
             <button id="btn-wing-d" type="button" class="hud-btn wing-btn" title="足元フットウェル">D</button>
           </div>
-          <button id="btn-guide" type="button" class="hud-btn active" title="ガイド表示">GUIDE</button>
-          <button id="btn-repair" type="button" class="hud-btn" title="ガラス＆整備リセット">FIX</button>
-          <button id="btn-shutdown" type="button" class="hud-btn" title="全系統停止">OFF</button>
-          <button id="btn-sfx" type="button" class="hud-btn" title="音切替">SFX</button>
-          <button id="btn-quality" type="button" class="hud-btn" title="画質切替">HQ</button>
         </div>
-      </header>
-
-      <button id="edge-left" type="button" class="edge-tab edge-left hidden" aria-label="左ドアへ">◂ L</button>
-      <button id="edge-right" type="button" class="edge-tab edge-right hidden" aria-label="右ドアへ">R ▸</button>
+        <div class="drawer-section">
+          <span class="drawer-label">SYS</span>
+          <div class="drawer-row">
+            <button id="btn-guide" type="button" class="hud-btn active" title="ガイド表示">GUIDE</button>
+            <button id="btn-repair" type="button" class="hud-btn" title="ガラス＆整備リセット">FIX</button>
+            <button id="btn-shutdown" type="button" class="hud-btn" title="全系統停止">OFF</button>
+            <button id="btn-quality" type="button" class="hud-btn" title="画質切替">HQ</button>
+          </div>
+        </div>
+      </aside>
 
       <div id="guide-strip" class="guide-strip" role="status" aria-live="polite"></div>
       <div id="event-toast" class="event-toast hidden" role="alert"></div>

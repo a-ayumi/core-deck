@@ -75,6 +75,12 @@ def main():
             page.wait_for_function("() => Boolean(window.__coreDeck)")
             page.wait_for_timeout(420)
 
+            # Verify clean edge-free single-row HUD on 390x844 phone
+            top_bar_h = page.evaluate("() => document.getElementById('top-bar').getBoundingClientRect().height")
+            edge_tab_count = page.evaluate("() => document.querySelectorAll('.edge-tab').length")
+            assert top_bar_h <= 44, f"expected single-row top bar <= 44px, got {top_bar_h}"
+            assert edge_tab_count == 0, f"expected zero .edge-tab elements, got {edge_tab_count}"
+
             # 0. Closed compact blast doors with 3-step Auth (Passcode + Retina + Sigil)
             s_closed = page.evaluate("() => window.__coreDeck.state()")
             assert s_closed["hatch"]["open"] is False, f"expected initial hatch closed, got {s_closed['hatch']}"
@@ -184,11 +190,20 @@ def main():
             page.evaluate("""() => {
                 const d = window.__coreDeck;
                 d.setVisor(false);
+                d.setDeck('center', true);
                 d.step(0.05, 18);
             }""")
             page.mouse.click(298, 370)
             page.wait_for_timeout(80)
             s_ray = page.evaluate("() => window.__coreDeck.state()")
+            if s_ray["smashGlass"]["cracks"] == 0:
+                # Retry closer to slightly zoomed-out smash-glass screen coordinates
+                for cx, cy in [(280, 385), (275, 375), (288, 365)]:
+                    page.mouse.click(cx, cy)
+                    page.wait_for_timeout(50)
+                    s_ray = page.evaluate("() => window.__coreDeck.state()")
+                    if s_ray["smashGlass"]["cracks"] > 0:
+                        break
             assert s_ray["smashGlass"]["cracks"] == 1, f"expected real click crack=1, got {s_ray['smashGlass']}"
             page.evaluate("""() => {
                 const d = window.__coreDeck;
@@ -219,7 +234,7 @@ def main():
                 d.setThrottle(0.85, 0.85);
             }""")
 
-            # 5. Seated Head-Turn RIGHT: Sword insertion + Revolver load 6/6 + close
+            # 5. Seated Head-Turn RIGHT: Sword insertion + Revolver load 6/6 + fidget-spinner test!
             page.evaluate("""() => {
                 const d = window.__coreDeck;
                 d.setDeck('right', true);
@@ -229,18 +244,61 @@ def main():
                 d.loadRevolver();
                 d.loadRevolver();
                 d.loadRevolver();
-                d.spinRevolver(1.0);
+                d.spinRevolver(0.8, 52);
+                d.step(0.05, 40); // 2.0s coasting check!
+            }""")
+            s_spin_open = page.evaluate("() => window.__coreDeck.state()")
+            assert abs(s_spin_open["revolver"]["spinVelocity"]) > 10, (
+                f"expected open revolver still spinning fast after 2s, got {s_spin_open['revolver']['spinVelocity']}"
+            )
+            page.wait_for_timeout(120)
+            page.screenshot(path=str(out_dir / "05_phone_right_door.png"))
+
+            # Test fidget-spinner while CLOSED too, then brake & fire
+            page.evaluate("""() => {
+                const d = window.__coreDeck;
                 d.setRevolverOpen(false);
                 d.step(0.05, 16);
+                d.spinRevolver(0.6, 44);
+                d.step(0.05, 20);
+            }""")
+            s_spin_closed = page.evaluate("() => window.__coreDeck.state()")
+            assert abs(s_spin_closed["revolver"]["spinVelocity"]) > 10, (
+                f"expected closed revolver spinning smoothly, got {s_spin_closed['revolver']['spinVelocity']}"
+            )
+            page.evaluate("""() => {
+                const d = window.__coreDeck;
+                d.brakeRevolver();
+                d.step(0.05, 10);
             }""")
             s_right = page.evaluate("() => window.__coreDeck.state()")
             assert s_right["sword"]["locked"] is True, "expected sword locked"
             assert s_right["revolver"]["chambers"].count("loaded") == 6, "expected 6 loaded shells"
-            page.wait_for_timeout(140)
-            page.screenshot(path=str(out_dir / "05_phone_right_door.png"))
+
+            # 5b. Free camera drag + zoom-out overview on phone portrait
+            page.evaluate("() => { window.__coreDeck.setCameraView(0, 0, 1.72, true); }")
+            cam_before = page.evaluate("() => window.__coreDeck.getCameraView()")
+            # Drag on empty upper-left background to test real pointer free-camera pan + flick inertia
+            page.mouse.move(40, 150)
+            page.mouse.down()
+            page.mouse.move(140, 210, steps=6)
+            page.mouse.up()
+            page.evaluate("() => window.__coreDeck.step(0.04, 14)")
+            cam_after = page.evaluate("() => window.__coreDeck.getCameraView()")
+            assert abs(cam_after["yaw"] - cam_before["yaw"]) > 0.05 and abs(cam_after["pitch"] - cam_before["pitch"]) > 0.05, (
+                f"expected free camera drag to change both yaw & pitch: {cam_before} -> {cam_after}"
+            )
+            page.evaluate("() => window.__coreDeck.setCameraView(0, 0.05, 1.72, true)")
+            page.wait_for_timeout(120)
+            page.screenshot(path=str(out_dir / "05b_phone_zoom_out.png"))
 
             # 6. Fire revolver!
-            page.evaluate("() => { window.__coreDeck.fireRevolver(); window.__coreDeck.step(0.02, 1); }")
+            page.evaluate("""() => {
+                const d = window.__coreDeck;
+                d.setDeck('right', true);
+                d.fireRevolver();
+                d.step(0.02, 1);
+            }""")
             page.wait_for_timeout(60)
             s_fire = page.evaluate("() => window.__coreDeck.state()")
             assert s_fire["revolver"]["shotsFired"] >= 1, f"expected FIRE to shoot, got {s_fire['revolver']}"
@@ -271,7 +329,7 @@ def main():
                 d.fireCannon();
             }""")
             page.set_viewport_size({"width": 1280, "height": 800})
-            page.evaluate("() => window.__coreDeck.step(0.04, 10)")
+            page.evaluate("() => { window.__coreDeck.resetCamera(true); window.__coreDeck.step(0.04, 10); }")
             page.wait_for_timeout(160)
             page.screenshot(path=str(out_dir / "07_desktop_clamshell_open.png"))
 
@@ -289,6 +347,8 @@ def main():
                 "errors": errors,
                 "webgl_warns": webgl_warns,
                 "states": {
+                    "topBarHeight": round(top_bar_h, 1),
+                    "edgeTabCount": edge_tab_count,
                     "initialClosed": not s_closed["hatch"]["open"],
                     "authPasscodeOk": s_pass["auth"]["passcodeOk"],
                     "authRetinaOk": s_ret["auth"]["retinaOk"],
@@ -300,6 +360,11 @@ def main():
                     "realClickGlassCrack": s_ray["smashGlass"]["cracks"],
                     "overdrive": s_ovr["powerState"],
                     "fuseBlown": s_fault["maintenance"]["fuseBlown"],
+                    "spinnerOpenVelAfter2s": round(s_spin_open["revolver"]["spinVelocity"], 2),
+                    "spinnerClosedVelAfter1s": round(s_spin_closed["revolver"]["spinVelocity"], 2),
+                    "freeCamDragYaw": round(cam_after["yaw"], 3),
+                    "freeCamDragPitch": round(cam_after["pitch"], 3),
+                    "freeCamDragZoom": round(cam_after["zoom"], 3),
                     "swordLocked": s_right["sword"]["locked"],
                     "revolverLoaded": s_right["revolver"]["chambers"].count("loaded"),
                     "fireShots": s_fire["revolver"]["shotsFired"],

@@ -18,19 +18,24 @@ const guideStrip = document.getElementById('guide-strip')!
 const eventToast = document.getElementById('event-toast')!
 
 const btnHatch = document.getElementById('btn-hatch') as HTMLButtonElement
+const btnZoomOut = document.getElementById('btn-zoom-out') as HTMLButtonElement
+const btnZoomIn = document.getElementById('btn-zoom-in') as HTMLButtonElement
+const btnCamReset = document.getElementById('btn-cam-reset') as HTMLButtonElement
+const btnSfx = document.getElementById('btn-sfx') as HTMLButtonElement
+const btnVib = document.getElementById('btn-vib') as HTMLButtonElement
+const btnMenu = document.getElementById('btn-menu') as HTMLButtonElement
+const hudDrawer = document.getElementById('hud-drawer')!
+
 const wingSwitch = document.getElementById('wing-switch')!
 const btnWingU = document.getElementById('btn-wing-u') as HTMLButtonElement
 const btnWingL = document.getElementById('btn-wing-l') as HTMLButtonElement
 const btnWingC = document.getElementById('btn-wing-c') as HTMLButtonElement
 const btnWingR = document.getElementById('btn-wing-r') as HTMLButtonElement
 const btnWingD = document.getElementById('btn-wing-d') as HTMLButtonElement
-const edgeLeft = document.getElementById('edge-left') as HTMLButtonElement
-const edgeRight = document.getElementById('edge-right') as HTMLButtonElement
 
 const btnGuide = document.getElementById('btn-guide') as HTMLButtonElement
 const btnRepair = document.getElementById('btn-repair') as HTMLButtonElement
 const btnShutdown = document.getElementById('btn-shutdown') as HTMLButtonElement
-const btnSfx = document.getElementById('btn-sfx') as HTMLButtonElement
 const btnQuality = document.getElementById('btn-quality') as HTMLButtonElement
 
 const engine = new CockpitEngine()
@@ -38,7 +43,17 @@ const sound = new SoundEngine()
 const scene = new CockpitScene(container)
 
 let guideVisible = true
+let menuOpen = false
 let toastTimer = 0
+
+function unlockAudio(): void {
+  sound.unlock()
+}
+
+// Unlock Web Audio reliably on the very first user gesture anywhere on mobile
+window.addEventListener('touchstart', unlockAudio, { capture: true, passive: true })
+window.addEventListener('pointerdown', unlockAudio, { capture: true, passive: true })
+window.addEventListener('click', unlockAudio, { capture: true, passive: true })
 
 function showToast(msg: string, duration = 1.6): void {
   eventToast.textContent = msg
@@ -122,6 +137,8 @@ function eventLabel(ev: CockpitEvent): string | null {
       return `ROUND LOADED (${ev.loadedCount}/6)`
     case 'REVOLVER_EJECT':
       return `EJECTED ${ev.count} SHELL${ev.count > 1 ? 'S' : ''}`
+    case 'REVOLVER_BRAKE':
+      return 'CYLINDER STOPPED'
     case 'REVOLVER_FIRE':
       return `BANG! (${ev.remaining}/6 LEFT)`
     case 'REVOLVER_DRY_FIRE':
@@ -149,15 +166,18 @@ new CockpitInteraction(
   },
 )
 
+function setMenuOpen(open: boolean): void {
+  menuOpen = open
+  hudDrawer.classList.toggle('hidden', !menuOpen)
+  btnMenu.classList.toggle('active', menuOpen)
+}
+
 function syncDeckButtons(state: Readonly<CockpitState>): void {
   const open = state.hatch.open
   btnHatch.textContent = open ? 'CLOSE' : 'OPEN'
   btnHatch.classList.toggle('hatch-open', open)
 
-  const wide = scene.isWide()
   wingSwitch.classList.toggle('hidden', !open)
-  btnWingL.classList.toggle('hidden', wide)
-  btnWingR.classList.toggle('hidden', wide)
 
   const deck = scene.getDeck()
   btnWingU.classList.toggle('active', deck === 'up')
@@ -165,43 +185,43 @@ function syncDeckButtons(state: Readonly<CockpitState>): void {
   btnWingC.classList.toggle('active', deck === 'center')
   btnWingR.classList.toggle('active', deck === 'right')
   btnWingD.classList.toggle('active', deck === 'down')
-
-  const showEdges = open && !wide
-  if (!showEdges) {
-    edgeLeft.classList.add('hidden')
-    edgeRight.classList.add('hidden')
-    return
-  }
-
-  if (deck === 'center' || deck === 'up' || deck === 'down') {
-    edgeLeft.textContent = '◂ L'
-    edgeLeft.classList.remove('hidden')
-    edgeRight.textContent = 'R ▸'
-    edgeRight.classList.remove('hidden')
-  } else if (deck === 'left') {
-    edgeLeft.classList.add('hidden')
-    edgeRight.textContent = 'C ▸'
-    edgeRight.classList.remove('hidden')
-  } else {
-    edgeLeft.textContent = '◂ C'
-    edgeLeft.classList.remove('hidden')
-    edgeRight.classList.add('hidden')
-  }
 }
 
 function goDeck(deck: DeckView, instant = false): void {
   sound.unlock()
   scene.setDeck(deck, instant)
   syncDeckButtons(engine.getState())
+  setMenuOpen(false)
 }
 
 btnHatch.addEventListener('click', () => {
   sound.unlock()
   engine.toggleHatch()
   if (!engine.getState().hatch.open) {
-    scene.setDeck('center')
+    scene.resetCamera()
   }
   syncDeckButtons(engine.getState())
+})
+
+btnZoomOut.addEventListener('click', () => {
+  sound.unlock()
+  scene.zoomCamera(1.18)
+})
+
+btnZoomIn.addEventListener('click', () => {
+  sound.unlock()
+  scene.zoomCamera(0.85)
+})
+
+btnCamReset.addEventListener('click', () => {
+  sound.unlock()
+  scene.resetCamera()
+  syncDeckButtons(engine.getState())
+})
+
+btnMenu.addEventListener('click', () => {
+  sound.unlock()
+  setMenuOpen(!menuOpen)
 })
 
 btnWingU.addEventListener('click', () => goDeck('up'))
@@ -209,15 +229,6 @@ btnWingL.addEventListener('click', () => goDeck('left'))
 btnWingC.addEventListener('click', () => goDeck('center'))
 btnWingR.addEventListener('click', () => goDeck('right'))
 btnWingD.addEventListener('click', () => goDeck('down'))
-
-edgeLeft.addEventListener('click', () => {
-  const d = scene.getDeck()
-  goDeck(d === 'right' ? 'center' : 'left')
-})
-edgeRight.addEventListener('click', () => {
-  const d = scene.getDeck()
-  goDeck(d === 'left' ? 'center' : 'right')
-})
 
 btnGuide.addEventListener('click', () => {
   sound.unlock()
@@ -235,11 +246,13 @@ btnRepair.addEventListener('click', () => {
   if (!engine.getState().maintenance.cableConnected) {
     engine.toggleCable()
   }
+  setMenuOpen(false)
 })
 
 btnShutdown.addEventListener('click', () => {
   sound.unlock()
   engine.shutdown(false)
+  setMenuOpen(false)
 })
 
 btnSfx.addEventListener('click', () => {
@@ -249,6 +262,16 @@ btnSfx.addEventListener('click', () => {
   sound.setMuted(next)
   btnSfx.textContent = next ? 'MUTE' : 'SFX'
   btnSfx.classList.toggle('muted', next)
+})
+
+btnVib.addEventListener('click', () => {
+  sound.unlock()
+  const next = !engine.getState().hapticsEnabled
+  engine.setHapticsEnabled(next)
+  sound.setHapticsEnabled(next)
+  btnVib.textContent = next ? 'VIB' : 'NO-V'
+  btnVib.classList.toggle('active', next)
+  btnVib.classList.toggle('muted', !next)
 })
 
 btnQuality.addEventListener('click', () => {
@@ -276,15 +299,15 @@ function syncHud(state: Readonly<CockpitState>): void {
   if (state.hatch.open) {
     const deck = scene.getDeck()
     if (deck === 'up') {
-      hintText = '天井オーバーヘッド: 生命維持・ECM計器・光学バイザー'
+      hintText = '天井: リミッター栓・HYPERDRIVE ｜ ドラッグで自由視点・ピンチ/±でズーム'
     } else if (deck === 'down') {
-      hintText = '足元フットウェル: ラダーペダル・複式スロットル・整備ベイ'
-    } else if (!scene.isWide()) {
-      if (deck === 'left') {
-        hintText = '左ドア: トグル・IGN・調律・PSI・充電・Hゲート5MT'
-      } else if (deck === 'right') {
-        hintText = '右ドア: 剣を差してロック ・ リボルバー開→装填→閉→FIRE'
-      }
+      hintText = '足元: ラダーペダル・複式スロットル ｜ ドラッグで自由視点・ピンチ/±でズーム'
+    } else if (deck === 'left') {
+      hintText = '左翼: トグル・IGN・調律・Hゲート5MT・配分フェーダー ｜ ドラッグで自由視点'
+    } else if (deck === 'right') {
+      hintText = '右翼: 剣・リボルバー(弾くと高速回転)・レーザー ｜ ドラッグで自由視点'
+    } else {
+      hintText = `${state.guideHint} ｜ ドラッグで自由視点・ピンチ/±でズーム`
     }
   }
   if (guideStrip.textContent !== hintText) {
@@ -331,6 +354,7 @@ declare global {
       coldStartSequence: (coreId?: CoreId) => Readonly<CockpitState>
       setQuality: (q: QualityMode) => void
       setMuted: (m: boolean) => void
+      setHaptics: (enabled: boolean) => void
       setHatchOpen: (open: boolean, instant?: boolean) => void
       toggleHatch: () => boolean
       pressAuthKey: (digit: string) => void
@@ -340,6 +364,10 @@ declare global {
       resetAuth: () => void
       setDeck: (deck: DeckView, instant?: boolean) => void
       getDeck: () => DeckView
+      setCameraView: (yaw: number, pitch: number, zoom?: number, instant?: boolean) => void
+      getCameraView: () => { yaw: number; pitch: number; zoom: number }
+      zoomCamera: (multiplier: number) => void
+      resetCamera: (instant?: boolean) => void
       toggle: (idx: number, val?: boolean) => void
       insertCore: (id: CoreId) => boolean
       lockCore: (locked: boolean) => boolean
@@ -357,7 +385,8 @@ declare global {
       setRevolverOpen: (open: boolean) => void
       loadRevolver: () => boolean
       ejectRevolver: () => number
-      spinRevolver: (rad: number) => void
+      spinRevolver: (rad: number, impulseVel?: number) => void
+      brakeRevolver: () => void
       fireRevolver: () => boolean
       hitGlass: () => void
       pressOverride: () => boolean
@@ -405,15 +434,22 @@ window.__coreDeck = {
     btnSfx.textContent = m ? 'MUTE' : 'SFX'
     btnSfx.classList.toggle('muted', m)
   },
+  setHaptics: (enabled: boolean) => {
+    engine.setHapticsEnabled(enabled)
+    sound.setHapticsEnabled(enabled)
+    btnVib.textContent = enabled ? 'VIB' : 'NO-V'
+    btnVib.classList.toggle('active', enabled)
+    btnVib.classList.toggle('muted', !enabled)
+  },
   setHatchOpen: (open: boolean, instant = false) => {
     engine.setHatchOpen(open, instant)
-    if (!open) scene.setDeck('center', instant)
+    if (!open) scene.resetCamera(instant)
     scene.update(0.016, engine.getState())
     syncHud(engine.getState())
   },
   toggleHatch: () => {
     const res = engine.toggleHatch()
-    if (!res) scene.setDeck('center')
+    if (!res) scene.resetCamera()
     syncHud(engine.getState())
     return res
   },
@@ -439,6 +475,7 @@ window.__coreDeck = {
   },
   resetAuth: () => {
     engine.resetAuth()
+    scene.resetCamera()
     scene.update(0.016, engine.getState())
     syncHud(engine.getState())
   },
@@ -448,6 +485,21 @@ window.__coreDeck = {
     syncHud(engine.getState())
   },
   getDeck: () => scene.getDeck(),
+  setCameraView: (yaw: number, pitch: number, zoom?: number, instant = true) => {
+    scene.setCameraView(yaw, pitch, zoom, instant)
+    scene.update(0.016, engine.getState())
+    syncHud(engine.getState())
+  },
+  getCameraView: () => scene.getCameraView(),
+  zoomCamera: (multiplier: number) => {
+    scene.zoomCamera(multiplier)
+    scene.update(0.016, engine.getState())
+  },
+  resetCamera: (instant = true) => {
+    scene.resetCamera(instant)
+    scene.update(0.016, engine.getState())
+    syncHud(engine.getState())
+  },
   toggle: (idx: number, val?: boolean) => {
     if (val === undefined) engine.flipToggle(idx)
     else engine.setToggle(idx, val)
@@ -468,7 +520,8 @@ window.__coreDeck = {
   setRevolverOpen: (open: boolean) => engine.setRevolverOpen(open),
   loadRevolver: () => engine.loadRevolverRound(),
   ejectRevolver: () => engine.ejectRevolverShells(),
-  spinRevolver: (rad: number) => engine.spinRevolver(rad),
+  spinRevolver: (rad: number, impulseVel?: number) => engine.spinRevolver(rad, impulseVel),
+  brakeRevolver: () => engine.brakeRevolver(),
   fireRevolver: () => engine.fireRevolver(),
   hitGlass: () => engine.hitGlass(),
   pressOverride: () => engine.pressOverride(),

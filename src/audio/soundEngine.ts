@@ -3,47 +3,130 @@ import type { CockpitEvent, CockpitState } from '../core/types.ts'
 
 export class SoundEngine {
   private ctx: AudioContext | null = null
+  private masterGain: GainNode | null = null
   private noiseBuffer: AudioBuffer | null = null
   private humOsc: OscillatorNode | null = null
   private humSubOsc: OscillatorNode | null = null
   private humGain: GainNode | null = null
   private humFilter: BiquadFilterNode | null = null
+  private spinnerFilter: BiquadFilterNode | null = null
+  private spinnerNoiseGain: GainNode | null = null
+  private spinnerToneOsc: OscillatorNode | null = null
+  private spinnerToneGain: GainNode | null = null
   private muted = false
+  private hapticsEnabled = true
+  private lastHapticMs = 0
+  private lastSpinTickMs = 0
+  private iosHapticLabel: HTMLLabelElement | null = null
   private standbyStep = 0
   private lastStandbyStep = -1
   private klaxonAccum = 0
 
   unlock(): void {
     if (typeof window === 'undefined') return
+    try {
+      const nav = navigator as unknown as { audioSession?: { type: string } }
+      if (nav.audioSession && nav.audioSession.type !== 'playback') {
+        nav.audioSession.type = 'playback'
+      }
+    } catch {
+      // Ignore unsupported audioSession API
+    }
     if (!this.ctx) {
       const AC =
         window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
       if (!AC) return
       try {
         this.ctx = new AC()
+        const comp = this.ctx.createDynamicsCompressor()
+        comp.threshold.value = -14
+        comp.knee.value = 12
+        comp.ratio.value = 6
+        comp.attack.value = 0.003
+        comp.release.value = 0.12
+
+        const master = this.ctx.createGain()
+        master.gain.value = 1.6
+        master.connect(comp)
+        comp.connect(this.ctx.destination)
+        this.masterGain = master
+
         this.buildNoiseBuffer()
         this.buildHumChain()
+        this.buildSpinnerChain()
       } catch {
         this.ctx = null
+        this.masterGain = null
       }
     }
-    if (this.ctx && this.ctx.state === 'suspended') {
-      this.ctx.resume().catch(() => {})
+    if (this.ctx) {
+      if (this.ctx.state === 'suspended') {
+        this.ctx.resume().catch(() => {})
+      }
+      try {
+        // Silent 1-sample buffer forces iOS Safari audio unlock on gesture
+        const b = this.ctx.createBuffer(1, 1, this.ctx.sampleRate)
+        const s = this.ctx.createBufferSource()
+        s.buffer = b
+        s.connect(this.ctx.destination)
+        s.start(0)
+      } catch {
+        // Ignore
+      }
     }
   }
 
   setMuted(muted: boolean): void {
     this.muted = muted
-    if (this.humGain && this.ctx) {
-      this.humGain.gain.setTargetAtTime(muted ? 0 : 0.04, this.ctx.currentTime, 0.05)
+    if (this.ctx) {
+      if (this.humGain) {
+        this.humGain.gain.setTargetAtTime(muted ? 0 : 0.04, this.ctx.currentTime, 0.05)
+      }
+      if (muted) {
+        this.spinnerNoiseGain?.gain.setTargetAtTime(0, this.ctx.currentTime, 0.03)
+        this.spinnerToneGain?.gain.setTargetAtTime(0, this.ctx.currentTime, 0.03)
+      }
+    }
+  }
+
+  setHapticsEnabled(enabled: boolean): void {
+    this.hapticsEnabled = enabled
+  }
+
+  private ensureIosHapticLabel(): HTMLLabelElement | null {
+    if (typeof document === 'undefined') return null
+    if (this.iosHapticLabel) return this.iosHapticLabel
+    try {
+      const label = document.createElement('label')
+      label.setAttribute('aria-hidden', 'true')
+      label.style.cssText = 'position:fixed;left:-9999px;top:-9999px;opacity:0;pointer-events:none;'
+      const input = document.createElement('input')
+      input.type = 'checkbox'
+      input.setAttribute('switch', '')
+      label.appendChild(input)
+      document.body.appendChild(label)
+      this.iosHapticLabel = label
+      return label
+    } catch {
+      return null
     }
   }
 
   private vibrate(pattern: number | number[]): void {
-    if (this.muted) return
+    if (!this.hapticsEnabled) return
     try {
       if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
         navigator.vibrate(pattern)
+        return
+      }
+      // iOS Safari 17.4+ Taptic Engine fallback via hidden switch checkbox
+      const nowMs = performance.now()
+      if (nowMs - this.lastHapticMs >= 36) {
+        const label = this.ensureIosHapticLabel()
+        if (label) {
+          this.lastHapticMs = nowMs
+          label.click()
+        }
       }
     } catch {
       // Ignore on unsupported browsers
@@ -62,7 +145,7 @@ export class SoundEngine {
   }
 
   private buildHumChain(): void {
-    if (!this.ctx) return
+    if (!this.ctx || !this.masterGain) return
     const osc = this.ctx.createOscillator()
     const sub = this.ctx.createOscillator()
     const filter = this.ctx.createBiquadFilter()
@@ -82,7 +165,7 @@ export class SoundEngine {
     osc.connect(filter)
     sub.connect(filter)
     filter.connect(gain)
-    gain.connect(this.ctx.destination)
+    gain.connect(this.masterGain)
 
     osc.start()
     sub.start()
@@ -93,6 +176,42 @@ export class SoundEngine {
     this.humGain = gain
   }
 
+  private buildSpinnerChain(): void {
+    if (!this.ctx || !this.noiseBuffer || !this.masterGain) return
+    const src = this.ctx.createBufferSource()
+    src.buffer = this.noiseBuffer
+    src.loop = true
+
+    const filter = this.ctx.createBiquadFilter()
+    filter.type = 'bandpass'
+    filter.Q.value = 4.2
+    filter.frequency.value = 2200
+
+    const nGain = this.ctx.createGain()
+    nGain.gain.value = 0
+
+    src.connect(filter)
+    filter.connect(nGain)
+    nGain.connect(this.masterGain)
+    src.start()
+
+    const osc = this.ctx.createOscillator()
+    osc.type = 'sine'
+    osc.frequency.value = 1200
+
+    const tGain = this.ctx.createGain()
+    tGain.gain.value = 0
+
+    osc.connect(tGain)
+    tGain.connect(this.masterGain)
+    osc.start()
+
+    this.spinnerFilter = filter
+    this.spinnerNoiseGain = nGain
+    this.spinnerToneOsc = osc
+    this.spinnerToneGain = tGain
+  }
+
   private tone(
     freq: number,
     endFreq: number,
@@ -101,7 +220,12 @@ export class SoundEngine {
     volume: number,
     delay = 0,
   ): void {
-    if (this.muted || !this.ctx || this.ctx.state !== 'running') return
+    if (this.muted) return
+    if (!this.ctx) this.unlock()
+    if (!this.ctx || !this.masterGain) return
+    if (this.ctx.state === 'suspended') {
+      this.ctx.resume().catch(() => {})
+    }
     const now = this.ctx.currentTime + delay
     const osc = this.ctx.createOscillator()
     const g = this.ctx.createGain()
@@ -114,7 +238,7 @@ export class SoundEngine {
     g.gain.linearRampToValueAtTime(volume, now + Math.min(0.012, duration * 0.2))
     g.gain.exponentialRampToValueAtTime(0.0001, now + duration)
     osc.connect(g)
-    g.connect(this.ctx.destination)
+    g.connect(this.masterGain)
     osc.start(now)
     osc.stop(now + duration + 0.02)
   }
@@ -128,7 +252,12 @@ export class SoundEngine {
     volume: number,
     delay = 0,
   ): void {
-    if (this.muted || !this.ctx || !this.noiseBuffer || this.ctx.state !== 'running') return
+    if (this.muted) return
+    if (!this.ctx) this.unlock()
+    if (!this.ctx || !this.noiseBuffer || !this.masterGain) return
+    if (this.ctx.state === 'suspended') {
+      this.ctx.resume().catch(() => {})
+    }
     const now = this.ctx.currentTime + delay
     const src = this.ctx.createBufferSource()
     src.buffer = this.noiseBuffer
@@ -145,17 +274,17 @@ export class SoundEngine {
     g.gain.exponentialRampToValueAtTime(0.0001, now + duration)
     src.connect(filter)
     filter.connect(g)
-    g.connect(this.ctx.destination)
+    g.connect(this.masterGain)
     src.start(now)
     src.stop(now + duration + 0.02)
   }
 
   handleEvent(event: CockpitEvent, state: Readonly<CockpitState>): void {
-    if (this.muted) return
     switch (event.type) {
       case 'TOGGLE':
-        this.noise(0.032, 'bandpass', event.value ? 2600 : 1900, 1200, 4, 0.22)
-        this.tone(event.value ? 520 : 340, event.value ? 780 : 210, 0.045, 'square', 0.06)
+        this.noise(0.024, 'bandpass', event.value ? 3100 : 2100, 1250, 4.8, 0.24)
+        this.noise(0.036, 'lowpass', 1050, 420, 2.2, 0.2, 0.01)
+        this.tone(event.value ? 540 : 340, event.value ? 820 : 210, 0.045, 'square', 0.065)
         this.vibrate(18)
         break
       case 'SAFETY_COVER':
@@ -393,9 +522,38 @@ export class SoundEngine {
         break
       }
       case 'REVOLVER_SPIN_TICK': {
-        this.noise(0.012, 'bandpass', 3400, 2400, 7, 0.2)
-        this.tone(1280, 920, 0.015, 'triangle', 0.05)
+        const nowMs = performance.now()
+        if (nowMs - this.lastSpinTickMs < 26) break
+        this.lastSpinTickMs = nowMs
+        const spd = event.speed ?? 12
+        const fast = Math.min(1, Math.max(0, spd / 38))
+        this.noise(0.01 + (1 - fast) * 0.008, 'bandpass', 2600 + fast * 2600, 1500 + fast * 1100, 7.5, 0.16 + (1 - fast) * 0.1)
+        this.tone(920 + fast * 980, 640 + fast * 480, 0.014, 'triangle', 0.045 + (1 - fast) * 0.035)
+        this.vibrate(fast > 0.45 ? 4 : 10)
+        break
+      }
+      case 'REVOLVER_BRAKE': {
+        this.noise(0.042, 'bandpass', 1900, 520, 4.5, 0.28)
+        this.tone(420, 120, 0.075, 'triangle', 0.14)
+        this.vibrate(16)
+        break
+      }
+      case 'DIAL_TICK': {
+        this.noise(0.012, 'bandpass', 3600, 1900, 6.5, 0.18)
+        this.tone(980, 520, 0.018, 'triangle', 0.06)
         this.vibrate(6)
+        break
+      }
+      case 'PRESSURE_TICK': {
+        this.noise(0.014, 'bandpass', 2200, 960, 4.8, 0.18)
+        this.tone(360 + event.value * 240, 210, 0.024, 'triangle', 0.065)
+        this.vibrate(6)
+        break
+      }
+      case 'SWORD_SLIDE_TICK': {
+        this.noise(0.028, 'highpass', 2200, 3400, 3.2, 0.16)
+        this.tone(680 + event.depth * 620, 760 + event.depth * 620, 0.03, 'sine', 0.045)
+        this.vibrate(8)
         break
       }
       case 'REVOLVER_FIRE': {
@@ -482,8 +640,9 @@ export class SoundEngine {
         break
       }
       case 'OVERHEAD_TOGGLE': {
-        this.noise(0.03, 'bandpass', event.value ? 2800 : 1950, 1200, 4.5, 0.22)
-        this.tone(event.value ? 620 : 390, event.value ? 890 : 250, 0.045, 'square', 0.065)
+        this.noise(0.024, 'bandpass', event.value ? 3200 : 2150, 1250, 4.8, 0.24)
+        this.noise(0.036, 'lowpass', 1100, 450, 2.4, 0.2, 0.01)
+        this.tone(event.value ? 620 : 390, event.value ? 890 : 250, 0.045, 'square', 0.068)
         this.vibrate(16)
         break
       }
@@ -548,18 +707,22 @@ export class SoundEngine {
       }
       case 'AUX_BUTTON': {
         const pitch = 520 + (event.index % 7) * 85
-        this.tone(pitch, event.value ? pitch * 1.18 : pitch * 0.85, 0.045, 'sine', 0.09)
-        this.noise(0.018, 'bandpass', 2800, 1400, 5, 0.14)
+        this.tone(pitch, event.value ? pitch * 1.18 : pitch * 0.85, 0.045, 'sine', 0.095)
+        this.noise(0.018, 'bandpass', 3100, 1500, 5.2, 0.18)
+        this.noise(0.028, 'lowpass', 1000, 420, 2.5, 0.14, 0.008)
         this.vibrate(12)
         break
       }
       case 'POWER_DIST': {
-        this.tone(260 + event.value * 320, 280 + event.value * 320, 0.03, 'triangle', 0.055)
+        this.noise(0.014, 'bandpass', 2400, 1200, 5.2, 0.16)
+        this.tone(260 + event.value * 320, 280 + event.value * 320, 0.028, 'triangle', 0.065)
+        this.vibrate(8)
         break
       }
       case 'WEAPON_TOGGLE': {
-        this.noise(0.032, 'bandpass', 2400, 1100, 4.2, 0.22)
-        this.tone(event.value ? 560 : 310, event.value ? 840 : 190, 0.05, 'square', 0.07)
+        this.noise(0.024, 'bandpass', 2900, 1250, 4.6, 0.24)
+        this.noise(0.036, 'lowpass', 980, 380, 2.4, 0.2, 0.01)
+        this.tone(event.value ? 560 : 310, event.value ? 840 : 190, 0.05, 'square', 0.072)
         this.vibrate(16)
         break
       }
@@ -584,8 +747,25 @@ export class SoundEngine {
   }
 
   update(dt: number, state: Readonly<CockpitState>): void {
-    if (this.muted || !this.ctx || this.ctx.state !== 'running') return
+    if (!this.ctx || this.ctx.state !== 'running') return
     const now = this.ctx.currentTime
+
+    // Continuous ball-bearing fidget spinner whirr ("シャーッ") when revolver cylinder spins fast
+    if (this.spinnerNoiseGain && this.spinnerFilter && this.spinnerToneGain && this.spinnerToneOsc) {
+      if (this.muted) {
+        this.spinnerNoiseGain.gain.setTargetAtTime(0, now, 0.03)
+        this.spinnerToneGain.gain.setTargetAtTime(0, now, 0.03)
+      } else {
+        const spinSpeed = Math.abs(state.revolver.spinVelocity)
+        const whirr = Math.max(0, Math.min(1, (spinSpeed - 2.0) / 34.0))
+        this.spinnerNoiseGain.gain.setTargetAtTime(0.24 * whirr, now, 0.04)
+        this.spinnerFilter.frequency.setTargetAtTime(1900 + whirr * 3600, now, 0.04)
+        this.spinnerToneGain.gain.setTargetAtTime(0.045 * whirr * whirr, now, 0.04)
+        this.spinnerToneOsc.frequency.setTargetAtTime(980 + whirr * 1650, now, 0.04)
+      }
+    }
+
+    if (this.muted) return
 
     // Continuous reactor/turbine hum modulated by engineRpm (so shifting gears pitches sound!)
     if (this.humOsc && this.humSubOsc && this.humFilter && this.humGain) {

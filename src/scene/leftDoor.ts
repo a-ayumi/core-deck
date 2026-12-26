@@ -721,7 +721,7 @@ export class LeftDoor {
       addPanelEdges(btn, 0x070a0f, 0.7)
       matBay.add(btn)
       this.auxBtnMeshes.push(btn)
-      this.addHitBox(matBay, `aux-btn:${6 + i}`, 0.62, 0.42, 0.44, bx, by, 0.18)
+      this.addHitBox(matBay, `aux-btn:${6 + i}`, 0.66, 0.46, 0.5, bx, by, 0.2)
     }
     panel.add(matBay)
 
@@ -769,7 +769,7 @@ export class LeftDoor {
       tag.position.set(fx, -0.78, 0.08)
       pwrBay.add(tag)
 
-      this.addHitBox(pwrBay, `power-dist:${idx}`, 0.4, 1.48, 0.56, fx, 0.04, 0.2)
+      this.addHitBox(pwrBay, `power-dist:${idx}`, 0.44, 1.56, 0.6, fx, 0.04, 0.22)
     })
     panel.add(pwrBay)
 
@@ -798,10 +798,10 @@ export class LeftDoor {
 
   update(dt: number, state: Readonly<CockpitState>): void {
     const p = heavyDoorEase(state.hatch.progress)
-    // Open into a 2-segment Star Wars wrap-around cockpit wall (-134° main + +34° inward side flank!)
-    this.pivot.rotation.y = THREE.MathUtils.lerp(0, -2.34, p)
+    // Open into an ergonomic 2-segment wrap-around cockpit wall (-127° main + +26° inward side flank)
+    this.pivot.rotation.y = THREE.MathUtils.lerp(0, -2.22, p)
     this.extPivot.visible = state.hatch.progress > 0.34
-    this.extPivot.rotation.y = THREE.MathUtils.lerp(1.4, 0.62, p)
+    this.extPivot.rotation.y = THREE.MathUtils.lerp(1.4, 0.46, p)
 
     // Update 8 backlit tactical push-buttons (indices 6..13) & 3 energy distribution faders
     const isDarkAux = state.powerState === 'DARK'
