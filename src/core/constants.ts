@@ -98,10 +98,9 @@ export const OVERDRIVE_HEAT_RATE = 10.2
 export const PASSIVE_COOL_RATE = 7.5
 export const OVERLOAD_COOL_RATE = 1.5
 
-export const CAM_YAW_MIN = -1.28
-export const CAM_YAW_MAX = 1.28
-export const CAM_PITCH_MIN = -0.88
-export const CAM_PITCH_MAX = 0.92
+export const CAM_YAW_CLOSED_LIMIT = 0.48
+export const CAM_PITCH_MIN = -1.02
+export const CAM_PITCH_MAX = 1.12
 export const CAM_ELEV_MIN = -2.4
 export const CAM_ELEV_MAX = 2.4
 export const CAM_ZOOM_MIN = 0.68

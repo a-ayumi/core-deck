@@ -218,6 +218,11 @@ export class CockpitEngine {
         firePulseR: 0,
         shotsFired: 0,
       },
+      rear: {
+        shieldBreaker: false,
+        valveAngle: 0,
+        valvePulse: 0,
+      },
       powerDist: [0.7, 0.6, 0.5],
       weaponToggles: [true, false, false],
       cannonPulse: 0,
@@ -1366,6 +1371,7 @@ export class CockpitEngine {
     const targetWarp = s.hyperdrive.engaged ? 1 : 0
     s.hyperdrive.warpStretch += (targetWarp - s.hyperdrive.warpStretch) * Math.min(1, dt * 3.2)
     s.cannonPulse = Math.max(0, s.cannonPulse - dt * 5.2)
+    s.rear.valvePulse = Math.max(0, s.rear.valvePulse - dt * 1.4)
 
     this.recomputeStatus()
   }
@@ -1577,6 +1583,26 @@ export class CockpitEngine {
     const mode: 'laser' | 'ion' | 'torp' = wt[2] ? 'torp' : wt[1] ? 'ion' : 'laser'
     this.state.cannonPulse = 1.0
     this.emit({ type: 'CANNON_FIRE', mode })
+  }
+
+  toggleRearShield(): void {
+    this.state.rear.shieldBreaker = !this.state.rear.shieldBreaker
+    this.emit({ type: 'REAR_SHIELD', on: this.state.rear.shieldBreaker })
+    this.recomputeStatus()
+  }
+
+  turnRearValve(delta = Math.PI * 0.75): void {
+    const prevStep = Math.floor(this.state.rear.valveAngle / 0.7)
+    this.state.rear.valveAngle += delta
+    const nextStep = Math.floor(this.state.rear.valveAngle / 0.7)
+    const purged = Math.abs(delta) >= 0.45 || (nextStep !== prevStep && nextStep % 2 === 0)
+    if (purged) {
+      this.state.rear.valvePulse = 1.0
+      this.state.heat = clamp(this.state.heat - 24, 0, OVERHEAT_THRESHOLD)
+    }
+    if (purged || nextStep !== prevStep) {
+      this.emit({ type: 'REAR_VALVE', angle: this.state.rear.valveAngle, purged })
+    }
   }
 
   private isAllTogglesOn(): boolean {

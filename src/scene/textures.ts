@@ -1270,3 +1270,194 @@ export function makeLinearScaleTexture(
   tex.colorSpace = THREE.SRGBColorSpace
   return tex
 }
+
+export function makeSpaceSkyTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas')
+  c.width = 1024
+  c.height = 512
+  const ctx = c.getContext('2d')!
+
+  // Deep cosmic gradient
+  const bg = ctx.createLinearGradient(0, 0, 0, 512)
+  bg.addColorStop(0.0, '#02050c')
+  bg.addColorStop(0.28, '#050c1a')
+  bg.addColorStop(0.5, '#091529')
+  bg.addColorStop(0.72, '#050c18')
+  bg.addColorStop(1.0, '#02040a')
+  ctx.fillStyle = bg
+  ctx.fillRect(0, 0, 1024, 512)
+
+  // Sweeping diagonal Milky Way / galactic dust band wrapping seamlessly around 360°
+  ctx.save()
+  for (let i = 0; i < 48; i++) {
+    const t = i / 48
+    const x = t * 1024
+    const y = 256 + Math.sin(t * Math.PI * 2 + 0.6) * 78
+    const r = 82 + (i % 5) * 20
+    const grad = ctx.createRadialGradient(x, y, 4, x, y, r)
+    if (i % 3 === 0) {
+      grad.addColorStop(0, 'rgba(34, 150, 196, 0.16)')
+      grad.addColorStop(0.5, 'rgba(18, 66, 108, 0.08)')
+      grad.addColorStop(1, 'rgba(0,0,0,0)')
+    } else if (i % 3 === 1) {
+      grad.addColorStop(0, 'rgba(180, 96, 145, 0.13)')
+      grad.addColorStop(0.55, 'rgba(72, 34, 78, 0.06)')
+      grad.addColorStop(1, 'rgba(0,0,0,0)')
+    } else {
+      grad.addColorStop(0, 'rgba(235, 168, 92, 0.10)')
+      grad.addColorStop(0.5, 'rgba(65, 58, 92, 0.05)')
+      grad.addColorStop(1, 'rgba(0,0,0,0)')
+    }
+    ctx.fillStyle = grad
+    ctx.fillRect(x - r, y - r, r * 2, r * 2)
+    if (x - r < 0) ctx.fillRect(x - r + 1024, y - r, r * 2, r * 2)
+    if (x + r > 1024) ctx.fillRect(x - r - 1024, y - r, r * 2, r * 2)
+  }
+  ctx.restore()
+
+  // Crisp stars are now rendered via THREE.Points + makeStarSpriteTexture() so zero pixelation!
+  const tex = new THREE.CanvasTexture(c)
+  tex.colorSpace = THREE.SRGBColorSpace
+  tex.mapping = THREE.EquirectangularReflectionMapping
+  return tex
+}
+
+export function makeStarSpriteTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas')
+  c.width = 64
+  c.height = 64
+  const ctx = c.getContext('2d')!
+  const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 30)
+  g.addColorStop(0.0, 'rgba(255,255,255,1)')
+  g.addColorStop(0.22, 'rgba(240,248,255,0.92)')
+  g.addColorStop(0.5, 'rgba(160,215,255,0.28)')
+  g.addColorStop(1.0, 'rgba(0,0,0,0)')
+  ctx.fillStyle = g
+  ctx.fillRect(0, 0, 64, 64)
+  const tex = new THREE.CanvasTexture(c)
+  tex.colorSpace = THREE.SRGBColorSpace
+  return tex
+}
+
+export function makeGlowSpriteTexture(innerHex: string, outerRgba: string): THREE.CanvasTexture {
+  const c = document.createElement('canvas')
+  c.width = 128
+  c.height = 128
+  const ctx = c.getContext('2d')!
+  const g = ctx.createRadialGradient(64, 64, 2, 64, 64, 62)
+  g.addColorStop(0.0, innerHex)
+  g.addColorStop(0.25, outerRgba)
+  g.addColorStop(0.6, 'rgba(255, 140, 52, 0.12)')
+  g.addColorStop(1.0, 'rgba(0, 0, 0, 0)')
+  ctx.fillStyle = g
+  ctx.fillRect(0, 0, 128, 128)
+  const tex = new THREE.CanvasTexture(c)
+  tex.colorSpace = THREE.SRGBColorSpace
+  return tex
+}
+
+export function makeMoonTexture(baseHex: string, craterHex: string, seedInit: number): THREE.CanvasTexture {
+  const c = document.createElement('canvas')
+  c.width = 256
+  c.height = 128
+  const ctx = c.getContext('2d')!
+  ctx.fillStyle = baseHex
+  ctx.fillRect(0, 0, 256, 128)
+
+  let seed = seedInit
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0
+    return seed / 4294967296
+  }
+  for (let i = 0; i < 38; i++) {
+    const x = rand() * 256
+    const y = 12 + rand() * 104
+    const r = 3 + rand() * 13
+    ctx.fillStyle = craterHex
+    ctx.globalAlpha = 0.25 + rand() * 0.35
+    ctx.beginPath()
+    ctx.arc(x, y, r, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.strokeStyle = 'rgba(255,255,255,0.16)'
+    ctx.lineWidth = 1
+    ctx.beginPath()
+    ctx.arc(x - r * 0.1, y - r * 0.1, r, Math.PI * 0.9, Math.PI * 1.9)
+    ctx.stroke()
+  }
+  ctx.globalAlpha = 1
+
+  // Dramatic soft shadow terminator across right hemisphere
+  const term = ctx.createLinearGradient(0, 0, 256, 0)
+  term.addColorStop(0.0, 'rgba(6, 10, 18, 0.72)')
+  term.addColorStop(0.28, 'rgba(6, 10, 18, 0.15)')
+  term.addColorStop(0.62, 'rgba(0, 0, 0, 0)')
+  term.addColorStop(1.0, 'rgba(6, 10, 18, 0.85)')
+  ctx.fillStyle = term
+  ctx.fillRect(0, 0, 256, 128)
+
+  const tex = new THREE.CanvasTexture(c)
+  tex.colorSpace = THREE.SRGBColorSpace
+  return tex
+}
+
+export function makeGasPlanetTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas')
+  c.width = 512
+  c.height = 256
+  const ctx = c.getContext('2d')!
+  const grad = ctx.createLinearGradient(0, 0, 0, 256)
+  grad.addColorStop(0.0, '#1f364d')
+  grad.addColorStop(0.16, '#39617c')
+  grad.addColorStop(0.28, '#8faeb8')
+  grad.addColorStop(0.38, '#c7b08e')
+  grad.addColorStop(0.50, '#5a8098')
+  grad.addColorStop(0.62, '#d1a46b')
+  grad.addColorStop(0.75, '#466a82')
+  grad.addColorStop(0.88, '#28455c')
+  grad.addColorStop(1.0, '#162838')
+  ctx.fillStyle = grad
+  ctx.fillRect(0, 0, 512, 256)
+
+  // Soft zonal cloud bands
+  for (let i = 0; i < 36; i++) {
+    const y = (i / 36) * 256
+    const h = 3 + (i % 4) * 3
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(255, 240, 214, 0.14)' : 'rgba(18, 38, 56, 0.18)'
+    ctx.fillRect(0, y, 512, h)
+  }
+  // Subtle storm oval
+  const storm = ctx.createRadialGradient(210, 152, 2, 210, 152, 34)
+  storm.addColorStop(0, 'rgba(245, 168, 96, 0.65)')
+  storm.addColorStop(0.6, 'rgba(196, 110, 68, 0.28)')
+  storm.addColorStop(1, 'rgba(0,0,0,0)')
+  ctx.fillStyle = storm
+  ctx.fillRect(170, 128, 80, 48)
+
+  const tex = new THREE.CanvasTexture(c)
+  tex.colorSpace = THREE.SRGBColorSpace
+  return tex
+}
+
+export function makePlanetRingTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas')
+  c.width = 512
+  c.height = 32
+  const ctx = c.getContext('2d')!
+  ctx.clearRect(0, 0, 512, 32)
+  const bands: Array<[number, number, string]> = [
+    [0.06, 0.22, 'rgba(162, 216, 238, 0.28)'],
+    [0.24, 0.42, 'rgba(224, 210, 184, 0.52)'],
+    [0.45, 0.48, 'rgba(0, 0, 0, 0)'], // Cassini-style gap
+    [0.50, 0.72, 'rgba(216, 234, 248, 0.62)'],
+    [0.75, 0.88, 'rgba(148, 194, 218, 0.34)'],
+    [0.91, 0.96, 'rgba(212, 196, 166, 0.22)'],
+  ]
+  for (const [a, b, col] of bands) {
+    ctx.fillStyle = col
+    ctx.fillRect(a * 512, 0, (b - a) * 512, 32)
+  }
+  const tex = new THREE.CanvasTexture(c)
+  tex.colorSpace = THREE.SRGBColorSpace
+  return tex
+}
+

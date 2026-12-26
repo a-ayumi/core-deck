@@ -17,7 +17,7 @@ export type GearPosition = 'R' | 'N' | '1' | '2' | '3' | '4' | '5'
 
 export type ChamberState = 'empty' | 'loaded' | 'spent'
 
-export type DeckView = 'left' | 'center' | 'right' | 'up' | 'down'
+export type DeckView = 'left' | 'center' | 'right' | 'up' | 'down' | 'back'
 
 export type QualityMode = 'high' | 'low'
 
@@ -172,6 +172,11 @@ export interface CockpitState {
     firePulseR: number
     shotsFired: number
   }
+  rear: {
+    shieldBreaker: boolean
+    valveAngle: number
+    valvePulse: number
+  }
   powerDist: [number, number, number]
   weaponToggles: [boolean, boolean, boolean]
   cannonPulse: number
@@ -202,6 +207,8 @@ export type CockpitEvent =
   | { type: 'PATCH_PLUG'; from: number; to: number; cableId: number }
   | { type: 'YOKE_FIRE'; side: 'L' | 'R' }
   | { type: 'YOKE_MOVE'; pitch: number; roll: number }
+  | { type: 'REAR_SHIELD'; on: boolean }
+  | { type: 'REAR_VALVE'; angle: number; purged: boolean }
   | { type: 'POWER_DIST'; index: number; value: number }
   | { type: 'WEAPON_TOGGLE'; index: number; value: boolean }
   | { type: 'CANNON_FIRE'; mode: 'laser' | 'ion' | 'torp' }

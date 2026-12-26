@@ -34,6 +34,7 @@ const btnWingL = document.getElementById('btn-wing-l') as HTMLButtonElement
 const btnWingC = document.getElementById('btn-wing-c') as HTMLButtonElement
 const btnWingR = document.getElementById('btn-wing-r') as HTMLButtonElement
 const btnWingD = document.getElementById('btn-wing-d') as HTMLButtonElement
+const btnWingB = document.getElementById('btn-wing-b') as HTMLButtonElement
 
 const btnGuide = document.getElementById('btn-guide') as HTMLButtonElement
 const btnRepair = document.getElementById('btn-repair') as HTMLButtonElement
@@ -93,6 +94,10 @@ function eventLabel(ev: CockpitEvent): string | null {
       return `PATCHED ${['A1', 'A2', 'A3', 'B1', 'B2', 'B3'][ev.from]} ↔ ${['A1', 'A2', 'A3', 'B1', 'B2', 'B3'][ev.to]}`
     case 'YOKE_FIRE':
       return `YOKE BEAM (${ev.side}) FIRED!`
+    case 'REAR_SHIELD':
+      return ev.on ? 'AFT SHIELD OVERCHARGE ON' : 'AFT SHIELD BREAKER OFF'
+    case 'REAR_VALVE':
+      return ev.purged ? 'REAR COOLANT PURGED (-24°)' : null
     case 'CANNON_FIRE':
       return `${ev.mode.toUpperCase()} CANNON FIRED!`
     case 'HATCH_OPEN':
@@ -195,6 +200,7 @@ function syncDeckButtons(state: Readonly<CockpitState>): void {
   btnWingC.classList.toggle('active', deck === 'center')
   btnWingR.classList.toggle('active', deck === 'right')
   btnWingD.classList.toggle('active', deck === 'down')
+  btnWingB.classList.toggle('active', deck === 'back')
 }
 
 function goDeck(deck: DeckView, instant = false): void {
@@ -249,6 +255,7 @@ btnWingL.addEventListener('click', () => goDeck('left'))
 btnWingC.addEventListener('click', () => goDeck('center'))
 btnWingR.addEventListener('click', () => goDeck('right'))
 btnWingD.addEventListener('click', () => goDeck('down'))
+btnWingB.addEventListener('click', () => goDeck('back'))
 
 btnGuide.addEventListener('click', () => {
   sound.unlock()
@@ -325,9 +332,11 @@ function syncHud(state: Readonly<CockpitState>): void {
     } else if (deck === 'left') {
       hintText = '左翼: パッチ配線抜差・Hゲート5MT・配分フェーダー ｜ ▲▼/2本指で上下移動'
     } else if (deck === 'right') {
-      hintText = '右翼: 剣・リボルバー(弾くと高速回転)・レーザー ｜ ▲▼/2本指で上下移動'
+      hintText = '右翼: 剣・リボルバー(弾くと高速回転)・レーザー ｜ 360°ドラッグ見回し'
+    } else if (deck === 'back') {
+      hintText = '背面(180°): ワープ炉・冷却バルブ・後方シールド遮断機 ｜ 360°見回し'
     } else {
-      hintText = `${state.guideHint} ｜ ドラッグ視点・▲▼/2本指上下・ピンチ/±ズーム`
+      hintText = `${state.guideHint} ｜ 360°見回し・▲▼/2本指上下・ピンチ/±ズーム`
     }
   }
   if (guideStrip.textContent !== hintText) {
@@ -424,6 +433,8 @@ declare global {
       connectPatchJacks: (fromJack: number, toJack: number) => void
       setYoke: (pitch: number, roll: number) => void
       fireYoke: (side: 'L' | 'R') => void
+      toggleRearShield: () => void
+      turnRearValve: (delta?: number) => void
       pressPedal: (side: 'L' | 'R') => void
       toggleHyperdrive: () => void
       fireCannon: () => void
@@ -567,6 +578,8 @@ window.__coreDeck = {
   connectPatchJacks: (fromJack: number, toJack: number) => engine.connectPatchJacks(fromJack, toJack),
   setYoke: (pitch: number, roll: number) => engine.setYokeDrag(pitch, roll),
   fireYoke: (side: 'L' | 'R') => engine.fireYoke(side),
+  toggleRearShield: () => engine.toggleRearShield(),
+  turnRearValve: (delta?: number) => engine.turnRearValve(delta),
   pressPedal: (side: 'L' | 'R') => engine.pressPedal(side),
   toggleHyperdrive: () => engine.toggleHyperdrive(),
   fireCannon: () => engine.fireCannon(),

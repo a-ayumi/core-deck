@@ -799,6 +799,27 @@ export class SoundEngine {
         this.vibrate([52, 16, 42])
         break
       }
+      case 'REAR_SHIELD': {
+        // Heavy aft knife-switch clunk + rising shield capacitor hum or power-down groan
+        this.heavyThud(event.on ? 88 : 70, 0.32)
+        this.noise(0.06, 'bandpass', event.on ? 1500 : 900, 380, 3.6, 0.3)
+        if (event.on) {
+          this.tone(110, 330, 0.38, 'triangle', 0.14, 0.03)
+          this.tone(220, 660, 0.34, 'sine', 0.09, 0.06)
+          this.vibrate([45, 22, 65])
+        } else {
+          this.tone(290, 74, 0.28, 'sawtooth', 0.12, 0.02)
+          this.vibrate([32, 18, 28])
+        }
+        break
+      }
+      case 'REAR_VALVE': {
+        // Brass wheel creak + pressurized coolant steam hiss
+        this.noise(event.purged ? 0.85 : 0.08, 'bandpass', event.purged ? 2100 : 1200, 420, 1.5, event.purged ? 0.3 : 0.18)
+        this.tone(event.purged ? 180 : 280, event.purged ? 72 : 160, event.purged ? 0.24 : 0.07, 'triangle', 0.12)
+        this.vibrate(event.purged ? [35, 25, 60] : 12)
+        break
+      }
     }
   }
 

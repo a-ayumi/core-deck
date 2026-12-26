@@ -117,4 +117,16 @@
 - **自動検証（`tools/test/verify.py`）**：終了コード `0`・エラー `0`・WebGL/Three 警告 `0`（`topBarHeight: 31`, `edgeTabCount: 0`, パッチ盤スワップ・電源プラグ引抜・操縦桿両親指ビーム・上下昇降・スピナー・自由ドラッグ全合格）
 - **目視確認**：`01_phone_dark.png`, `02_phone_left_door.png`, `02b_phone_up_overhead.png`, `02c_phone_down_footwell.png`, `05b_phone_zoom_out.png`, `07_desktop_clamshell_open.png` を確認（`MAINTENANCE` のヒューズ・銘板非遮蔽およびパッチケーブルの枠内収まり確認済み）
 
-
+## 14. Phase 2.3 360° 全方位視点・宇宙パノラマ拡張・背面リアクター隔壁（2026-12-26 計測）
+- **連続 360° カメラ回転＆キャビン内ピボット遷移**：
+  - 閉扉時は正面認証に集中できるよう `±0.48 rad` 制限、開扉後は `yaw` 制限を撤廃し **360° 連続回転＋最短円弧補間（`wrapAngle`）＋慣性フリック** を実装
+  - 視線が `±25°〜±85°` を越えるとキャビン中心ピボットへ滑らかに引き込むことで、正面のズームアウト操作性を保ったまま左右パノラマ窓と背面180°隔壁をクリッピングなく観賞・操作可能
+  - 格納式 `#hud-drawer` 内に背面ワンタップ視点 **`B`（180°）** を追加（`#top-bar` は `31px` 1行維持）
+- **360° 宇宙パノラマ＆外景大幅拡張**：
+  - 前方奥の黒い `backWall` を撤去し、`camera.far = 180` / 低フォグ（`0.011`）化
+  - シームレス星雲ドーム（`SphereGeometry(92)`）＋高精細円形スタースプライト `THREE.Points`（900星）＋ **巨大リング惑星（Cassini 隙間風環 UV 補正・左 `-90°` 窓中央）** ＋ **回転軌道リングステーション（右 `+90°` 窓）** ＋ **クレーター＆影ターミネーター付双子月** ＋ **放射グロー `Sprite` 連星太陽** ＋ **360° 小惑星帯（42個）** ＋ **全方位ワープ星流（160星）** を実装
+- **背面 180° 隔壁（`buildRearBulkhead`）＆操作ギミック2基**：
+  - 5面パノラマ背面窓・上空天窓リブ・ワープ炉（`LatheGeometry` 外装＋プラズマ芯＋回転拘束リング3本）・O2 クライオタンク2本・ **冷却パージ用赤ホイールバルブ（`rear-valve`）** ・ **後方シールド用ナイフブレーカー遮断機（`rear-shield`）** を実装し、ズームアウト外視点（`camZ >= 8.05`）時のスマート非表示＋レイキャスト親可視チェックで前面操作の干渉ゼロを保証
+- **ビルド**：`npm run typecheck && npm run build` 成功・警告ゼロ（`dist/index.html` 4.00 kB / `dist/assets/index-0t3uMprf.css` 4.39 kB / `dist/assets/index-YITFyE66.js` 808.95 kB, gzip 211.05 kB）
+- **自動検証（`tools/test/verify.py`）**：終了コード `0`・エラー `0`・WebGL/Three 警告 `0`（`topBarHeight: 31`, `edgeTabCount: 0`, 360°左右/背面180°・背面遮断機＆冷却バルブ・既存全ギミック全合格）
+- **目視確認**：`02d_phone_side_planet.png`, `02e_phone_side_station.png`, `02f_phone_rear_180.png`, `07_desktop_clamshell_open.png`, `07b_desktop_rear_180.png`, `08_desktop_clamshell_closed.png` を確認。星粒シャープ化・月陰影・リング惑星・太陽グロー・背面遮断機/バルブ/配線クリアランス良好

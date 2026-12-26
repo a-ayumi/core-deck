@@ -6,8 +6,7 @@ import {
   CAM_ELEV_MIN,
   CAM_PITCH_MAX,
   CAM_PITCH_MIN,
-  CAM_YAW_MAX,
-  CAM_YAW_MIN,
+  CAM_YAW_CLOSED_LIMIT,
   CAM_ZOOM_MAX,
   CAM_ZOOM_MIN,
   CORE_ORDER,
@@ -42,10 +41,16 @@ import {
   DynamicDisplay,
   makeArmorBumpTexture,
   makeBrushedMetalTexture,
+  makeGasPlanetTexture,
   makeGlassCrackTexture,
+  makeGlowSpriteTexture,
   makeGratingTexture,
   makeHazardStripeTexture,
   makeLinearScaleTexture,
+  makeMoonTexture,
+  makePlanetRingTexture,
+  makeSpaceSkyTexture,
+  makeStarSpriteTexture,
 } from './textures.ts'
 
 function easeInOutCubic(t: number): number {
@@ -55,6 +60,17 @@ function easeInOutCubic(t: number): number {
 function heavyDoorEase(progress: number): number {
   if (progress <= 0.22) return 0
   return easeInOutCubic(Math.min(1, (progress - 0.22) / 0.78))
+}
+
+function wrapAngle(rad: number): number {
+  let a = (rad + Math.PI) % (Math.PI * 2)
+  if (a < 0) a += Math.PI * 2
+  return a - Math.PI
+}
+
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)))
+  return t * t * (3 - 2 * t)
 }
 
 interface GlassShard {
@@ -170,9 +186,23 @@ export class CockpitScene {
   private yokeThumbMatR!: THREE.MeshStandardMaterial
   private yokeStatusMat!: THREE.MeshStandardMaterial
 
-  // Star Wars Hyperspace Starfield & Twin Turbo-Laser Bolts
+  // Star Wars Hyperspace Starfield, 360° Space Vista & Twin Turbo-Laser Bolts
   private starMeshes: THREE.Mesh[] = []
   private laserBolts: Array<{ mesh: THREE.Mesh; velZ: number; life: number }> = []
+  private orbitalStationPivot!: THREE.Group
+  private asteroidBeltGroup!: THREE.Group
+  private planetMesh!: THREE.Mesh
+
+  // 360° Rear Cockpit Bulkhead & Interactive Reactor Bay
+  private rearBulkhead!: THREE.Group
+  private rearReactorCoreMat!: THREE.MeshStandardMaterial
+  private rearReactorRings: THREE.Mesh[] = []
+  private rearCapMats: THREE.MeshStandardMaterial[] = []
+  private rearBreakerPivot!: THREE.Group
+  private rearBreakerLedMat!: THREE.MeshStandardMaterial
+  private rearValveWheel!: THREE.Group
+  private rearValveLedMat!: THREE.MeshStandardMaterial
+  private rearReactorLight!: THREE.PointLight
 
   // Hydraulic door pistons bridging console pillars to swinging doors
   private pistonL!: THREE.Mesh
@@ -223,10 +253,10 @@ export class CockpitScene {
   constructor(container: HTMLElement) {
     this.container = container
     this.scene = new THREE.Scene()
-    this.scene.background = new THREE.Color(0x060a0f)
-    this.scene.fog = new THREE.FogExp2(0x070c12, 0.036)
+    this.scene.background = new THREE.Color(0x040811)
+    this.scene.fog = new THREE.FogExp2(0x060b14, 0.011)
 
-    this.camera = new THREE.PerspectiveCamera(48, 1, 0.1, 60)
+    this.camera = new THREE.PerspectiveCamera(48, 1, 0.1, 180)
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
@@ -242,6 +272,7 @@ export class CockpitScene {
     container.appendChild(this.renderer.domElement)
 
     this.buildLights()
+    this.buildSpacePanorama()
     this.buildHangarBackdrop()
     this.buildCenterFrame()
     this.buildUpperDash()
@@ -250,6 +281,7 @@ export class CockpitScene {
     this.buildDropDownVisor()
     this.buildOverheadCanopy()
     this.buildFootwellDeck()
+    this.buildRearBulkhead()
 
     // Wide-opening heavy armored Left & Right Doors
     this.leftDoor = new LeftDoor(this.hitTargets, this.metalTex, this.hazardTex)
@@ -365,43 +397,263 @@ export class CockpitScene {
     this.scene.add(this.hangarLight)
   }
 
+  private buildSpacePanorama(): void {
+    // 1. Seamless 360° Equirectangular Deep-Space Nebula & Milky Way Sky Dome
+    const skyTex = makeSpaceSkyTexture()
+    const skyDome = new THREE.Mesh(
+      new THREE.SphereGeometry(92, 40, 26),
+      new THREE.MeshBasicMaterial({
+        map: skyTex,
+        side: THREE.BackSide,
+        fog: false,
+        depthWrite: false,
+      }),
+    )
+    this.scene.add(skyDome)
+
+    // 1b. Crisp 900-star 360° THREE.Points Starfield (zero pixelation!)
+    const starPositions = new Float32Array(900 * 3)
+    const starColors = new Float32Array(900 * 3)
+    let sSeed = 51923
+    const sRand = () => {
+      sSeed = (sSeed * 1664525 + 1013904223) >>> 0
+      return sSeed / 4294967296
+    }
+    const palette = [
+      new THREE.Color(0xffffff),
+      new THREE.Color(0xdcf0ff),
+      new THREE.Color(0x9ce3ff),
+      new THREE.Color(0xffe4b5),
+      new THREE.Color(0xffc2a4),
+    ]
+    for (let i = 0; i < 900; i++) {
+      const u = sRand() * 2 - 1
+      const theta = sRand() * Math.PI * 2
+      const rad = 72 + sRand() * 16
+      const sxy = Math.sqrt(Math.max(0, 1 - u * u))
+      starPositions[i * 3] = rad * sxy * Math.cos(theta)
+      starPositions[i * 3 + 1] = rad * u
+      starPositions[i * 3 + 2] = rad * sxy * Math.sin(theta)
+      const col = palette[Math.floor(sRand() * palette.length)]
+      const b = 0.55 + sRand() * 0.45
+      starColors[i * 3] = col.r * b
+      starColors[i * 3 + 1] = col.g * b
+      starColors[i * 3 + 2] = col.b * b
+    }
+    const ptsGeo = new THREE.BufferGeometry()
+    ptsGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3))
+    ptsGeo.setAttribute('color', new THREE.BufferAttribute(starColors, 3))
+    const starPoints = new THREE.Points(
+      ptsGeo,
+      new THREE.PointsMaterial({
+        size: 1.55,
+        map: makeStarSpriteTexture(),
+        vertexColors: true,
+        transparent: true,
+        depthWrite: false,
+        fog: false,
+        sizeAttenuation: true,
+      }),
+    )
+    this.scene.add(starPoints)
+
+    // 2. Giant Ringed Gas Planet centered cleanly inside the Left (-90°) Panoramic Window!
+    const planetGroup = new THREE.Group()
+    planetGroup.position.set(-48, 12, 16)
+    planetGroup.rotation.set(0.24, 0.4, -0.32)
+
+    this.planetMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(14, 36, 26),
+      new THREE.MeshBasicMaterial({
+        map: makeGasPlanetTexture(),
+        fog: false,
+      }),
+    )
+    planetGroup.add(this.planetMesh)
+
+    // Subtle atmospheric rim halo around the gas giant
+    const halo = new THREE.Mesh(
+      new THREE.SphereGeometry(14.9, 28, 20),
+      new THREE.MeshBasicMaterial({
+        color: 0x62b8e8,
+        transparent: true,
+        opacity: 0.14,
+        side: THREE.BackSide,
+        fog: false,
+        depthWrite: false,
+      }),
+    )
+    planetGroup.add(halo)
+
+    // Concentric ice-crystal rings with corrected radial UVs
+    const ringGeo = new THREE.RingGeometry(17.5, 31.5, 64, 1)
+    const pos = ringGeo.attributes.position
+    const uv = ringGeo.attributes.uv
+    const v3 = new THREE.Vector3()
+    for (let i = 0; i < pos.count; i++) {
+      v3.fromBufferAttribute(pos, i)
+      const r = v3.length()
+      const u = THREE.MathUtils.clamp((r - 17.5) / (31.5 - 17.5), 0, 1)
+      uv.setXY(i, u, 0.5)
+    }
+    const ringMesh = new THREE.Mesh(
+      ringGeo,
+      new THREE.MeshBasicMaterial({
+        map: makePlanetRingTexture(),
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.88,
+        fog: false,
+        depthWrite: false,
+      }),
+    )
+    ringMesh.rotation.x = Math.PI / 2
+    planetGroup.add(ringMesh)
+    this.scene.add(planetGroup)
+
+    // 3. Shaded Cratered Twin Moons (front-right icy moon + rear-left amber moon)
+    const iceMoon = new THREE.Mesh(
+      new THREE.SphereGeometry(4.4, 24, 18),
+      new THREE.MeshBasicMaterial({ map: makeMoonTexture('#a4cde0', '#4f7388', 1103), fog: false }),
+    )
+    iceMoon.position.set(48, 22, -38)
+    this.scene.add(iceMoon)
+
+    const amberMoon = new THREE.Mesh(
+      new THREE.SphereGeometry(5.6, 24, 18),
+      new THREE.MeshBasicMaterial({ map: makeMoonTexture('#cfa172', '#6e4e34', 2287), fog: false }),
+    )
+    amberMoon.position.set(-28, 12, 52)
+    this.scene.add(amberMoon)
+
+    // Distant warm binary horizon sun with silky radial Sprite glow (zero flat disk!)
+    const sunSprite = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: makeGlowSpriteTexture('rgba(255, 250, 220, 1)', 'rgba(255, 186, 92, 0.65)'),
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        fog: false,
+      }),
+    )
+    sunSprite.position.set(22, 16, 62)
+    sunSprite.scale.set(22, 22, 1)
+    this.scene.add(sunSprite)
+
+    // 4. Rotating Orbital Ring Station centered cleanly inside the Right (+90°) Panoramic Window!
+    this.orbitalStationPivot = new THREE.Group()
+    this.orbitalStationPivot.position.set(48, 4, 20)
+    this.orbitalStationPivot.rotation.set(0.18, -0.35, 0.25)
+
+    const stMat = new THREE.MeshStandardMaterial({
+      color: 0x4d5f72,
+      roughness: 0.55,
+      metalness: 0.65,
+      fog: false,
+    })
+    const ringHull = new THREE.Mesh(new THREE.TorusGeometry(10.5, 0.95, 10, 40), stMat)
+    this.orbitalStationPivot.add(ringHull)
+
+    const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 1.35, 22, 10), stMat)
+    this.orbitalStationPivot.add(spire)
+
+    for (let i = 0; i < 4; i++) {
+      const spoke = new THREE.Mesh(new THREE.BoxGeometry(20.5, 0.45, 0.55), stMat)
+      spoke.rotation.z = (i * Math.PI) / 4
+      this.orbitalStationPivot.add(spoke)
+    }
+
+    const beaconMat = new THREE.MeshBasicMaterial({ color: 0x38e8ff, fog: false })
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2
+      const win = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.45, 1.25), beaconMat)
+      win.position.set(Math.cos(a) * 10.5, Math.sin(a) * 10.5, 0.5)
+      this.orbitalStationPivot.add(win)
+    }
+    const dockTipMat = new THREE.MeshBasicMaterial({ color: 0xffb703, fog: false })
+    const tipTop = new THREE.Mesh(new THREE.SphereGeometry(0.85, 12, 10), dockTipMat)
+    tipTop.position.set(0, 11.4, 0)
+    this.orbitalStationPivot.add(tipTop)
+    const tipBot = new THREE.Mesh(new THREE.SphereGeometry(0.85, 12, 10), dockTipMat)
+    tipBot.position.set(0, -11.4, 0)
+    this.orbitalStationPivot.add(tipBot)
+    this.scene.add(this.orbitalStationPivot)
+
+    // 5. 360° Faceted Asteroid Belt Ring surrounding the cockpit
+    this.asteroidBeltGroup = new THREE.Group()
+    const rockGeo = new THREE.DodecahedronGeometry(1, 0)
+    const rockMatA = new THREE.MeshStandardMaterial({ color: 0x525760, roughness: 0.9, metalness: 0.12, fog: false })
+    const rockMatB = new THREE.MeshStandardMaterial({ color: 0x6a5c52, roughness: 0.88, metalness: 0.08, fog: false })
+    let aSeed = 7731
+    const aRand = () => {
+      aSeed = (aSeed * 1664525 + 1013904223) >>> 0
+      return aSeed / 4294967296
+    }
+    for (let i = 0; i < 42; i++) {
+      const ang = (i / 42) * Math.PI * 2 + (aRand() - 0.5) * 0.18
+      const dist = 26 + aRand() * 34
+      const y = (aRand() - 0.35) * 18
+      // Keep the direct rear-window center line visually clean & scenic
+      const rock = new THREE.Mesh(rockGeo, i % 2 === 0 ? rockMatA : rockMatB)
+      const s = 0.55 + aRand() * 1.9
+      rock.scale.set(s * (0.7 + aRand() * 0.6), s * (0.6 + aRand() * 0.5), s * (0.7 + aRand() * 0.6))
+      rock.position.set(Math.sin(ang) * dist, y, Math.cos(ang) * dist)
+      rock.rotation.set(aRand() * 6, aRand() * 6, aRand() * 6)
+      this.asteroidBeltGroup.add(rock)
+    }
+    this.scene.add(this.asteroidBeltGroup)
+
+    // 6. Omni-directional 360° 3D Starfield / Hyperspace Warp Streaks
+    const starGeo = new THREE.BoxGeometry(0.065, 0.065, 0.48)
+    for (let i = 0; i < 160; i++) {
+      const col = i % 5 === 0 ? 0x8be9ff : i % 7 === 0 ? 0xffdf99 : 0xeef6ff
+      const star = new THREE.Mesh(starGeo, new THREE.MeshBasicMaterial({ color: col, fog: false }))
+      const theta = aRand() * Math.PI * 2
+      const rad = 14 + aRand() * 32
+      star.position.set(
+        Math.sin(theta) * rad,
+        -10 + aRand() * 28,
+        Math.cos(theta) * rad,
+      )
+      this.scene.add(star)
+      this.starMeshes.push(star)
+    }
+  }
+
   private buildHangarBackdrop(): void {
     const hangar = new THREE.Group()
     hangar.position.set(0, 2.4, -2.2)
 
+    // Sleek open orbital launch deck runway leading into deep space (no closed black wall!)
     const floor = new THREE.Mesh(
-      new THREE.PlaneGeometry(34, 18),
-      new THREE.MeshStandardMaterial({ color: 0x161b22, roughness: 0.72, metalness: 0.4 }),
+      new THREE.PlaneGeometry(14, 15),
+      new THREE.MeshStandardMaterial({ color: 0x161b22, roughness: 0.72, metalness: 0.45 }),
     )
     floor.rotation.x = -Math.PI / 2
-    floor.position.set(0, -1.65, -7)
+    floor.position.set(0, -1.65, -7.2)
     hangar.add(floor)
 
     const archMat = new THREE.MeshStandardMaterial({ color: 0x242c36, roughness: 0.65, metalness: 0.6 })
-    for (let i = 0; i < 4; i++) {
-      const z = -2.2 - i * 3.1
-      const leftCol = new THREE.Mesh(new THREE.BoxGeometry(0.42, 6.2, 0.48), archMat)
-      leftCol.position.set(-4.2 - i * 0.4, 1.2, z)
+    for (let i = 0; i < 3; i++) {
+      const z = -2.6 - i * 3.8
+      const leftCol = new THREE.Mesh(new THREE.BoxGeometry(0.32, 5.2, 0.36), archMat)
+      leftCol.position.set(-4.6 - i * 0.6, 0.9, z)
       hangar.add(leftCol)
 
-      const rightCol = new THREE.Mesh(new THREE.BoxGeometry(0.42, 6.2, 0.48), archMat)
-      rightCol.position.set(4.2 + i * 0.4, 1.2, z)
+      const rightCol = new THREE.Mesh(new THREE.BoxGeometry(0.32, 5.2, 0.36), archMat)
+      rightCol.position.set(4.6 + i * 0.6, 0.9, z)
       hangar.add(rightCol)
-
-      const beam = new THREE.Mesh(new THREE.BoxGeometry(9.6 + i * 0.8, 0.36, 0.5), archMat)
-      beam.position.set(0, 4.0, z)
-      hangar.add(beam)
 
       const stripMat = new THREE.MeshStandardMaterial({
         color: 0x224466,
         emissive: 0x1a75d1,
-        emissiveIntensity: 0.5,
+        emissiveIntensity: 0.55,
       })
       this.hangarStrips.push(stripMat)
-      const stripL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 1.6), stripMat)
+      const stripL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 1.8), stripMat)
       stripL.position.set(-1.55, -1.56, z)
       hangar.add(stripL)
-      const stripR = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 1.6), stripMat)
+      const stripR = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 1.8), stripMat)
       stripR.position.set(1.55, -1.56, z)
       hangar.add(stripR)
     }
@@ -453,34 +705,13 @@ export class CockpitScene {
     this.targetDronePivot.add(bull)
     hangar.add(this.targetDronePivot)
 
-    const backWall = new THREE.Mesh(
-      new THREE.PlaneGeometry(34, 14),
-      new THREE.MeshBasicMaterial({ color: 0x03060c }),
-    )
-    backWall.position.set(0, 1.5, -24.5)
-    hangar.add(backWall)
-
-    // Star Wars 3D Hyperspace Starfield (stretches into glowing warp streaks when Hyperdrive engages!)
-    const starGeo = new THREE.BoxGeometry(0.055, 0.055, 0.42)
-    for (let i = 0; i < 84; i++) {
-      const col = i % 5 === 0 ? 0x8be9ff : i % 7 === 0 ? 0xffdf99 : 0xeef6ff
-      const star = new THREE.Mesh(starGeo, new THREE.MeshBasicMaterial({ color: col }))
-      star.position.set(
-        (Math.random() - 0.5) * 20,
-        -0.8 + Math.random() * 7.8,
-        -5.5 - Math.random() * 17.5,
-      )
-      hangar.add(star)
-      this.starMeshes.push(star)
-    }
-
     // Twin Starfighter Turbo-Laser Bolt Pool
     const boltGeo = new THREE.CylinderGeometry(0.075, 0.075, 2.4, 8)
     boltGeo.rotateX(Math.PI / 2)
     for (let i = 0; i < 8; i++) {
       const mesh = new THREE.Mesh(
         boltGeo,
-        new THREE.MeshBasicMaterial({ color: 0x39f27a }),
+        new THREE.MeshBasicMaterial({ color: 0x39f27a, fog: false }),
       )
       mesh.visible = false
       hangar.add(mesh)
@@ -1372,6 +1603,322 @@ export class CockpitScene {
     this.scene.add(this.footwellPivot)
   }
 
+  private buildRearBulkhead(): void {
+    // Positioned at z = 8.4 rotated 180° around Y so local +Z faces inward straight toward the pilot!
+    this.rearBulkhead = new THREE.Group()
+    this.rearBulkhead.position.set(0, 0, 8.4)
+    this.rearBulkhead.rotation.y = Math.PI
+
+    const armorMat = this.makeMetalMat(0x2d3642, 0.72, 0.48)
+    const trimMat = this.makeMetalMat(0x4b5868, 0.62, 0.58)
+    const brassMat = new THREE.MeshStandardMaterial({ color: 0xb88b4a, roughness: 0.36, metalness: 0.78 })
+    const glassMat = new THREE.MeshPhysicalMaterial({
+      color: 0x99d8ff,
+      transparent: true,
+      opacity: 0.06,
+      roughness: 0.08,
+      metalness: 0.1,
+      depthWrite: false,
+    })
+
+    // Lower armored bulkhead deck housing (leaves upper half wide open as a panoramic space viewport!)
+    const lowerWall = new THREE.Mesh(new THREE.BoxGeometry(6.8, 3.9, 0.42), armorMat)
+    lowerWall.position.set(0, -1.95, -0.22)
+    addPanelEdges(lowerWall, 0x06090e, 0.85)
+    this.rearBulkhead.add(lowerWall)
+
+    // Wide grating floor bridge connecting aft bulkhead cleanly to footwell deck
+    const rearFloor = new THREE.Mesh(
+      new THREE.BoxGeometry(6.8, 0.22, 4.9),
+      new THREE.MeshStandardMaterial({
+        color: 0xaab8c8,
+        map: this.gratingTex,
+        roughness: 0.84,
+        metalness: 0.42,
+      }),
+    )
+    rearFloor.position.set(0, -3.98, 2.45)
+    addPanelEdges(rearFloor, 0x06090e, 0.8)
+    this.rearBulkhead.add(rearFloor)
+
+    // Panoramic Upper Canopy Frame + Slim Radial Struts (shows rear nebula, amber moon, binary sun & asteroids!)
+    const topBar = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.32, 0.46), trimMat)
+    topBar.position.set(0, 3.85, -0.05)
+    addPanelEdges(topBar, 0x06090e, 0.85)
+    this.rearBulkhead.add(topBar)
+
+    const sillBar = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.2, 0.42), trimMat)
+    sillBar.position.set(0, 0.04, -0.02)
+    addPanelEdges(sillBar, 0x06090e, 0.85)
+    this.rearBulkhead.add(sillBar)
+
+    for (const px of [-3.3, -1.85, 1.85, 3.3]) {
+      const p = new THREE.Mesh(new THREE.BoxGeometry(0.18, 3.85, 0.28), trimMat)
+      p.position.set(px, 1.94, -0.05)
+      addPanelEdges(p, 0x06090e, 0.85)
+      this.rearBulkhead.add(p)
+    }
+    // Overhead panoramic skylight ribs reaching toward the front cockpit arch!
+    for (const sx of [-2.12, 2.12]) {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.22, 4.3), trimMat)
+      rail.position.set(sx, 3.92, 2.15)
+      addPanelEdges(rail, 0x06090e, 0.8)
+      this.rearBulkhead.add(rail)
+    }
+    // Cross-brace skylight glass pane overhead rear
+    const skyGlass = new THREE.Mesh(new THREE.PlaneGeometry(4.1, 4.2), glassMat)
+    skyGlass.rotation.x = Math.PI / 2
+    skyGlass.position.set(0, 3.96, 2.15)
+    this.rearBulkhead.add(skyGlass)
+
+    // Wide rear panoramic glass pane
+    const rearGlass = new THREE.Mesh(new THREE.PlaneGeometry(6.4, 3.65), glassMat)
+    rearGlass.position.set(0, 1.94, -0.1)
+    this.rearBulkhead.add(rearGlass)
+
+    // Angled rear-quarter panoramic window wings (visible on desktop & while rotating past ±120°)
+    for (const side of [-1, 1]) {
+      const wing = new THREE.Group()
+      wing.position.set(side * 3.3, 0, -0.08)
+      wing.rotation.y = side * -0.46
+      const wBase = new THREE.Mesh(new THREE.BoxGeometry(3.1, 3.9, 0.34), armorMat)
+      wBase.position.set(side * 1.55, -1.95, -0.12)
+      addPanelEdges(wBase, 0x06090e, 0.85)
+      wing.add(wBase)
+      const wTop = new THREE.Mesh(new THREE.BoxGeometry(3.1, 0.26, 0.3), trimMat)
+      wTop.position.set(side * 1.55, 3.85, 0)
+      addPanelEdges(wTop, 0x06090e, 0.85)
+      wing.add(wTop)
+      const wSill = new THREE.Mesh(new THREE.BoxGeometry(3.1, 0.18, 0.3), trimMat)
+      wSill.position.set(side * 1.55, 0.04, 0)
+      addPanelEdges(wSill, 0x06090e, 0.85)
+      wing.add(wSill)
+      const wEnd = new THREE.Mesh(new THREE.BoxGeometry(0.2, 3.85, 0.28), trimMat)
+      wEnd.position.set(side * 3.0, 1.94, 0)
+      addPanelEdges(wEnd, 0x06090e, 0.85)
+      wing.add(wEnd)
+      const wGlass = new THREE.Mesh(new THREE.PlaneGeometry(2.85, 3.65), glassMat)
+      wGlass.position.set(side * 1.5, 1.94, 0)
+      wing.add(wGlass)
+      wing.add(
+        makeVentLouver(1.8, 0.65, 5),
+      )
+      wing.children[wing.children.length - 1].position.set(side * 1.55, -1.6, 0.08)
+      this.rearBulkhead.add(wing)
+    }
+
+    // Centerpiece: Exposed Sculpted Warp / Fusion Reactor Core
+    const reactorGrp = new THREE.Group()
+    reactorGrp.position.set(0, -1.55, 0.38)
+    const housingPts = [
+      new THREE.Vector2(0.0, -1.35),
+      new THREE.Vector2(0.82, -1.35),
+      new THREE.Vector2(0.95, -0.95),
+      new THREE.Vector2(0.68, -0.78),
+      new THREE.Vector2(0.68, 0.78),
+      new THREE.Vector2(0.95, 0.95),
+      new THREE.Vector2(0.82, 1.35),
+      new THREE.Vector2(0.0, 1.35),
+    ]
+    const reactorBack = new THREE.Mesh(
+      new THREE.LatheGeometry(housingPts, 18),
+      this.makeMetalMat(0x28303a, 0.52, 0.68),
+    )
+    reactorBack.position.z = -0.22
+    reactorGrp.add(reactorBack)
+
+    this.rearReactorCoreMat = new THREE.MeshStandardMaterial({
+      color: 0x22e5ff,
+      emissive: 0x22e5ff,
+      emissiveIntensity: 1.5,
+      roughness: 0.18,
+      metalness: 0.1,
+    })
+    const plasmaCyl = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 1.72, 20), this.rearReactorCoreMat)
+    plasmaCyl.position.z = 0.08
+    reactorGrp.add(plasmaCyl)
+
+    // 3 glowing magnetic containment rings
+    for (let i = 0; i < 3; i++) {
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(0.62, 0.055, 10, 28),
+        new THREE.MeshStandardMaterial({
+          color: 0x3b4858,
+          emissive: 0x22e5ff,
+          emissiveIntensity: 0.85,
+          roughness: 0.3,
+          metalness: 0.8,
+        }),
+      )
+      ring.rotation.x = Math.PI / 2
+      ring.position.set(0, -0.56 + i * 0.56, 0.08)
+      reactorGrp.add(ring)
+      this.rearReactorRings.push(ring)
+    }
+
+    this.rearReactorLight = new THREE.PointLight(0x22e5ff, 1.4, 9, 1.4)
+    this.rearReactorLight.position.set(0, 0, 1.35)
+    reactorGrp.add(this.rearReactorLight)
+
+    const rxPlate = makePlate('WARP REACTOR // MK-IV', 1.85, 0.22, '#38e8ff', '#0d151d')
+    rxPlate.position.set(0, 1.38, 0.12)
+    reactorGrp.add(rxPlate)
+    this.rearBulkhead.add(reactorGrp)
+
+    // Flanking Copper Coolant Pipes connecting Reactor to Left & Right Equipment Bays
+    this.rearBulkhead.add(
+      makeHydraulicPipe(
+        [
+          new THREE.Vector3(-0.78, -0.9, 0.28),
+          new THREE.Vector3(-1.35, -0.9, 0.28),
+          new THREE.Vector3(-1.75, -1.25, 0.28),
+        ],
+        0.048,
+        0xb07c48,
+      ),
+    )
+    this.rearBulkhead.add(
+      makeHydraulicPipe(
+        [
+          new THREE.Vector3(0.78, -0.9, 0.28),
+          new THREE.Vector3(1.35, -0.9, 0.28),
+          new THREE.Vector3(1.75, -1.25, 0.28),
+        ],
+        0.048,
+        0x6f8296,
+      ),
+    )
+
+    // LEFT REAR BAY: Twin Life-Support O2 Cryo Tanks + Interactive COOLANT PURGE Handwheel Valve!
+    const leftBay = new THREE.Group()
+    leftBay.position.set(-1.75, -1.65, 0.08)
+    leftBay.add(makeBezelBox(1.56, 2.38, 0.18, 0x222a34, 0x4f5d6e, this.metalTex, true))
+
+    for (const tx of [-0.46, 0.06]) {
+      const tank = new THREE.Mesh(
+        new THREE.CapsuleGeometry(0.16, 0.68, 8, 14),
+        new THREE.MeshStandardMaterial({ color: 0x3b6c88, roughness: 0.42, metalness: 0.62 }),
+      )
+      tank.position.set(tx, 0.24, 0.22)
+      leftBay.add(tank)
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.085, 0.14, 10), brassMat)
+      cap.position.set(tx, 0.72, 0.22)
+      leftBay.add(cap)
+    }
+    const o2Lbl = makePlate('O2 CRYO // PURGE', 1.24, 0.18, '#7ee8fa', '#0f1820')
+    o2Lbl.position.set(0, 1.03, 0.12)
+    leftBay.add(o2Lbl)
+
+    // Interactive Industrial Spoked Wheel Valve (rear-valve)
+    this.rearValveWheel = new THREE.Group()
+    this.rearValveWheel.position.set(0.18, -0.58, 0.36)
+    const wheelMat = new THREE.MeshStandardMaterial({ color: 0xd93832, roughness: 0.4, metalness: 0.55 })
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.055, 10, 24), wheelMat)
+    this.rearValveWheel.add(rim)
+    for (let i = 0; i < 4; i++) {
+      const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.055, 0.045), wheelMat)
+      spoke.rotation.z = (i * Math.PI) / 4
+      this.rearValveWheel.add(spoke)
+    }
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.11, 0.24, 12), brassMat)
+    hub.rotation.x = Math.PI / 2
+    hub.position.z = -0.06
+    this.rearValveWheel.add(hub)
+    leftBay.add(this.rearValveWheel)
+
+    const vLed = makeJeweledLed(0x16242b, 0x38e8ff, 0.05)
+    vLed.group.position.set(-0.48, -0.58, 0.14)
+    this.rearValveLedMat = vLed.mat
+    leftBay.add(vLed.group)
+
+    const vPlate = makePlate('COOLANT VALVE', 1.12, 0.18, '#ffd166', '#1a140d')
+    vPlate.position.set(0, -1.04, 0.13)
+    leftBay.add(vPlate)
+
+    this.addHitBox(leftBay, 'rear-valve', 1.05, 1.05, 0.65, 0.18, -0.58, 0.34)
+    this.rearBulkhead.add(leftBay)
+
+    // RIGHT REAR BAY: Aft Shield Capacitor Tubes + Interactive Heavy Knife-Switch Breaker!
+    const rightBay = new THREE.Group()
+    rightBay.position.set(1.75, -1.65, 0.08)
+    rightBay.add(makeBezelBox(1.56, 2.38, 0.18, 0x222a34, 0x4f5d6e, this.metalTex, true))
+
+    const shLbl = makePlate('AFT SHIELD CAP', 1.24, 0.18, '#ffd166', '#17140e')
+    shLbl.position.set(0, 1.03, 0.12)
+    rightBay.add(shLbl)
+
+    for (let i = 0; i < 3; i++) {
+      const mat = new THREE.MeshStandardMaterial({
+        color: 0x1b2e3d,
+        emissive: 0x22e5ff,
+        emissiveIntensity: 0.45,
+        roughness: 0.2,
+        metalness: 0.2,
+      })
+      this.rearCapMats.push(mat)
+      const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.72, 12), mat)
+      tube.position.set(-0.42 + i * 0.42, 0.42, 0.18)
+      rightBay.add(tube)
+      const topCap = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.08, 12), brassMat)
+      topCap.position.set(-0.42 + i * 0.42, 0.80, 0.18)
+      rightBay.add(topCap)
+    }
+
+    // Heavy Dual-Blade Aft Shield Knife-Breaker (rear-shield) positioned clear below capacitor tubes!
+    this.rearBreakerPivot = new THREE.Group()
+    this.rearBreakerPivot.position.set(0, -0.78, 0.18)
+    for (const bx of [-0.18, 0.18]) {
+      const blade = new THREE.Mesh(
+        new THREE.BoxGeometry(0.06, 0.36, 0.08),
+        new THREE.MeshStandardMaterial({ color: 0xcbd4df, roughness: 0.22, metalness: 0.9 }),
+      )
+      blade.position.set(bx, 0.18, 0.14)
+      this.rearBreakerPivot.add(blade)
+    }
+    const barHandle = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.085, 0.085, 0.64, 14),
+      new THREE.MeshStandardMaterial({ color: 0xd93832, roughness: 0.36, metalness: 0.25 }),
+    )
+    barHandle.rotation.z = Math.PI / 2
+    barHandle.position.set(0, 0.36, 0.22)
+    this.rearBreakerPivot.add(barHandle)
+    rightBay.add(this.rearBreakerPivot)
+
+    const bLed = makeJeweledLed(0x1a2822, 0x39f27a, 0.055)
+    bLed.group.position.set(-0.56, -0.58, 0.14)
+    this.rearBreakerLedMat = bLed.mat
+    rightBay.add(bLed.group)
+
+    const bPlate = makePlate('SHIELD BREAKER', 1.18, 0.18, '#ff7b54', '#1c1210')
+    bPlate.position.set(0, -1.04, 0.13)
+    rightBay.add(bPlate)
+
+    this.addHitBox(rightBay, 'rear-shield', 1.05, 1.05, 0.72, 0, -0.62, 0.28)
+    this.rearBulkhead.add(rightBay)
+
+    // Wire looms & caution stencil positioned cleanly along sill above reactor header
+    this.rearBulkhead.add(
+      makeWireBundle(
+        [
+          new THREE.Vector3(-2.9, 0.16, 0.14),
+          new THREE.Vector3(-1.4, 0.22, 0.16),
+          new THREE.Vector3(1.4, 0.22, 0.16),
+          new THREE.Vector3(2.9, 0.16, 0.14),
+        ],
+        [0xe63946, 0xffd166, 0x38bdf8],
+        0.025,
+      ),
+    )
+    const rTag = makeStencilDecal('AFT REACTOR COMPARTMENT // 360° PANORAMA', 2.8, 0.2, '#ffd166')
+    rTag.position.set(0, 0.04, 0.22)
+    this.rearBulkhead.add(rTag)
+    addScrewRow(this.rearBulkhead, -2.6, 0.04, -1.5, 0.04, 0.22, 4, 0.024)
+    addScrewRow(this.rearBulkhead, 1.5, 0.04, 2.6, 0.04, 0.22, 4, 0.024)
+
+    this.rearBulkhead.visible = false
+    this.scene.add(this.rearBulkhead)
+  }
+
   private buildParticles(): void {
     const shardGeo = new THREE.TetrahedronGeometry(0.11, 0)
     const shardMat = new THREE.MeshPhysicalMaterial({
@@ -1595,6 +2142,16 @@ export class CockpitScene {
         }
         break
       }
+      case 'REAR_SHIELD':
+        this.shakeIntensity = Math.max(this.shakeIntensity, 0.14)
+        this.spawnSparks(new THREE.Vector3(-1.75, -1.65, 8.1), 8)
+        break
+      case 'REAR_VALVE':
+        if (event.purged) {
+          this.shakeIntensity = Math.max(this.shakeIntensity, 0.11)
+          this.spawnSteamBurst(new THREE.Vector3(1.75, -1.65, 7.8), 16, 0.7, 1.3)
+        }
+        break
     }
     this.rightDoor.handleEvent(event)
   }
@@ -1604,26 +2161,32 @@ export class CockpitScene {
   }
 
   private updateDeckHeuristic(): void {
-    if (Math.abs(this.goalPitch) > 0.3 && Math.abs(this.goalPitch) >= Math.abs(this.goalYaw)) {
+    const wy = wrapAngle(this.goalYaw)
+    const ay = Math.abs(wy)
+    const minDist = Math.min(ay, Math.PI - ay)
+    if (Math.abs(this.goalPitch) > 0.3 && Math.abs(this.goalPitch) >= minDist) {
       this.activeDeck = this.goalPitch > 0 ? 'up' : 'down'
-    } else if (Math.abs(this.goalYaw) > 0.28) {
-      this.activeDeck = this.goalYaw < 0 ? 'left' : 'right'
+    } else if (ay > 2.35) {
+      this.activeDeck = 'back'
+    } else if (ay > 0.28) {
+      this.activeDeck = wy < 0 ? 'left' : 'right'
     } else {
       this.activeDeck = 'center'
     }
   }
 
   panCamera(dYaw: number, dPitch: number, addVelocity = false): void {
-    const closedLimit = this.lastHatchProgress < 0.3 ? 0.48 : null
-    const minY = closedLimit !== null ? -closedLimit : CAM_YAW_MIN
-    const maxY = closedLimit !== null ? closedLimit : CAM_YAW_MAX
-    const minP = closedLimit !== null ? -closedLimit : CAM_PITCH_MIN
-    const maxP = closedLimit !== null ? closedLimit : CAM_PITCH_MAX
-
-    this.goalYaw = THREE.MathUtils.clamp(this.goalYaw + dYaw, minY, maxY)
-    this.goalPitch = THREE.MathUtils.clamp(this.goalPitch + dPitch, minP, maxP)
+    const closed = this.lastHatchProgress < 0.3
+    if (closed) {
+      this.goalYaw = THREE.MathUtils.clamp(this.goalYaw + dYaw, -CAM_YAW_CLOSED_LIMIT, CAM_YAW_CLOSED_LIMIT)
+      this.goalPitch = THREE.MathUtils.clamp(this.goalPitch + dPitch, -CAM_YAW_CLOSED_LIMIT, CAM_YAW_CLOSED_LIMIT)
+    } else {
+      // Full seamless 360-degree continuous rotation!
+      this.goalYaw += dYaw
+      this.goalPitch = THREE.MathUtils.clamp(this.goalPitch + dPitch, CAM_PITCH_MIN, CAM_PITCH_MAX)
+    }
     if (addVelocity) {
-      this.yawVel = THREE.MathUtils.clamp(this.yawVel * 0.4 + dYaw * 5.5, -1.4, 1.4)
+      this.yawVel = THREE.MathUtils.clamp(this.yawVel * 0.4 + dYaw * 5.5, -1.8, 1.8)
       this.pitchVel = THREE.MathUtils.clamp(this.pitchVel * 0.4 + dPitch * 5.5, -1.2, 1.2)
     } else {
       this.yawVel = 0
@@ -1641,8 +2204,15 @@ export class CockpitScene {
   }
 
   setCameraView(yaw: number, pitch: number, zoom?: number, instant = false, elev?: number): void {
-    this.goalYaw = THREE.MathUtils.clamp(yaw, CAM_YAW_MIN, CAM_YAW_MAX)
-    this.goalPitch = THREE.MathUtils.clamp(pitch, CAM_PITCH_MIN, CAM_PITCH_MAX)
+    const closed = this.lastHatchProgress < 0.3
+    if (closed) {
+      this.goalYaw = THREE.MathUtils.clamp(yaw, -CAM_YAW_CLOSED_LIMIT, CAM_YAW_CLOSED_LIMIT)
+      this.goalPitch = THREE.MathUtils.clamp(pitch, -CAM_YAW_CLOSED_LIMIT, CAM_YAW_CLOSED_LIMIT)
+    } else {
+      // Always take the shortest circular arc around 360°!
+      this.goalYaw = this.curYaw + wrapAngle(yaw - this.curYaw)
+      this.goalPitch = THREE.MathUtils.clamp(pitch, CAM_PITCH_MIN, CAM_PITCH_MAX)
+    }
     if (zoom !== undefined) {
       this.goalZoom = THREE.MathUtils.clamp(zoom, CAM_ZOOM_MIN, CAM_ZOOM_MAX)
     }
@@ -1664,7 +2234,12 @@ export class CockpitScene {
   }
 
   getCameraView(): { yaw: number; pitch: number; zoom: number; elev: number } {
-    return { yaw: this.goalYaw, pitch: this.goalPitch, zoom: this.goalZoom, elev: this.goalElev }
+    return {
+      yaw: wrapAngle(this.goalYaw),
+      pitch: this.goalPitch,
+      zoom: this.goalZoom,
+      elev: this.goalElev,
+    }
   }
 
   resetCamera(instant = false): void {
@@ -1688,14 +2263,28 @@ export class CockpitScene {
       baseDist = Math.max(8.3 / (2 * tanHalf), 4.65 / (2 * tanHalf * aspect))
     }
 
-    const camZ = baseDist * this.curZoom
-    const camX = -Math.sin(this.curYaw) * 0.55
-    const camY = 0.12 + this.curElev - Math.sin(this.curPitch) * 0.65
-
+    const wy = wrapAngle(this.curYaw)
     const cosP = Math.cos(this.curPitch)
-    const lx = Math.sin(this.curYaw) * cosP
+    const lx = Math.sin(wy) * cosP
     const ly = Math.sin(this.curPitch)
-    const lz = -Math.cos(this.curYaw) * cosP
+    const lz = -Math.cos(wy) * cosP
+
+    // Front camera framing preserved cleanly around yaw = 0
+    const frontZ = baseDist * this.curZoom
+    const frontX = -Math.sin(wy) * 0.55
+    const frontY = 0.12 + this.curElev - Math.sin(this.curPitch) * 0.65
+
+    // Seamless transition inside the 360° cockpit pod when turning sideways (±90°) or rear (180°)
+    const rearBlend = hatchProgress < 0.3 ? 0 : smoothstep(0.45, 1.48, Math.abs(wy))
+    const backPull = THREE.MathUtils.clamp(3.3 * (this.curZoom / 1.16), 1.85, 4.45)
+    const pullX = Math.min(2.05, backPull * 0.62)
+    const podX = -lx * pullX
+    const podY = 0.28 + this.curElev - Math.sin(this.curPitch) * 0.45
+    const podZ = 4.75 - lz * backPull
+
+    const camX = THREE.MathUtils.lerp(frontX, podX, rearBlend)
+    const camY = THREE.MathUtils.lerp(frontY, podY, rearBlend)
+    const camZ = THREE.MathUtils.lerp(frontZ, podZ, rearBlend)
 
     this.goalCamPos.set(camX, camY, camZ)
     this.goalCamTarget.set(camX + lx * 8, camY + ly * 8, camZ + lz * 8)
@@ -1712,6 +2301,8 @@ export class CockpitScene {
       this.setCameraView(0, 0.42, Math.min(this.goalZoom, defZ), instant, 1.15)
     } else if (deck === 'down') {
       this.setCameraView(0, -0.36, Math.min(this.goalZoom, defZ), instant, -1.65)
+    } else if (deck === 'back') {
+      this.setCameraView(Math.PI, 0.04, this.isWideLayout ? 1.22 : 1.62, instant, 0)
     } else {
       this.setCameraView(0, 0, defZ, instant, 0)
     }
@@ -1805,16 +2396,65 @@ export class CockpitScene {
     this.hyperdriveLedMat.emissive.setHex(state.hyperdrive.engaged ? 0x7affff : 0x38e8ff)
     this.hyperdriveLedMat.emissiveIntensity = state.hyperdrive.engaged ? 2.4 + Math.sin(t * 14) * 0.5 : 0.65
 
-    // Star Wars Hyperspace Starfield stretching & movement
+    // 360° Space Vista slow drift & Omni-directional Hyperspace Starfield stretching
+    if (this.planetMesh) {
+      this.planetMesh.rotation.y += dt * 0.015
+    }
+    if (this.orbitalStationPivot) {
+      this.orbitalStationPivot.rotation.z += dt * 0.08
+    }
+    if (this.asteroidBeltGroup) {
+      this.asteroidBeltGroup.rotation.y += dt * 0.012
+    }
     const warp = state.hyperdrive.warpStretch
-    const starSpeed = 0.6 + warp * 36.0
+    const starSpeed = 0.65 + warp * 44.0
     for (const st of this.starMeshes) {
       st.position.z += starSpeed * dt
       st.scale.z = 1 + warp * 24
-      if (st.position.z > -4.2) {
-        st.position.z = -23.0 - Math.random() * 2.0
+      if (st.position.z > 42) {
+        st.position.z = -42 - Math.random() * 6
       }
     }
+
+    // Rear Bulkhead Reactor Core, Rings, Shield Capacitors, Valve & Knife-Breaker
+    const rearCore = state.coreSlot.insertedCoreId ? CORES[state.coreSlot.insertedCoreId] : null
+    const rearColor = state.rear.shieldBreaker
+      ? 0x39f27a
+      : state.powerState === 'OVERDRIVE'
+        ? 0xff3b30
+        : rearCore
+          ? rearCore.primaryColor
+          : 0x22e5ff
+    const isRearDark = state.powerState === 'DARK' && !state.rear.shieldBreaker
+    this.rearReactorCoreMat.color.setHex(rearColor)
+    this.rearReactorCoreMat.emissive.setHex(rearColor)
+    this.rearReactorCoreMat.emissiveIntensity = isRearDark
+      ? 0.28
+      : (state.hyperdrive.engaged ? 2.8 : 1.55) + Math.sin(t * (state.rear.shieldBreaker ? 9 : 4)) * 0.35
+    this.rearReactorRings.forEach((ring, i) => {
+      const m = ring.material as THREE.MeshStandardMaterial
+      m.emissive.setHex(rearColor)
+      m.emissiveIntensity = isRearDark ? 0.14 : 0.75 + Math.sin(t * 6 + i * 1.4) * 0.45
+      ring.rotation.z = t * (state.rear.shieldBreaker ? 1.4 : 0.4) * (i % 2 === 0 ? 1 : -1)
+    })
+    this.rearReactorLight.color.setHex(rearColor)
+    this.rearReactorLight.intensity = isRearDark ? 0.35 : state.rear.shieldBreaker ? 2.2 : 1.35
+
+    const breakerTarget = state.rear.shieldBreaker ? -0.58 : 0.62
+    this.rearBreakerPivot.rotation.x += (breakerTarget - this.rearBreakerPivot.rotation.x) * Math.min(1, dt * 8.5)
+    this.rearBreakerLedMat.emissive.setHex(state.rear.shieldBreaker ? 0x39f27a : 0xff444f)
+    this.rearBreakerLedMat.emissiveIntensity = state.rear.shieldBreaker ? 2.1 : 0.85
+    this.rearCapMats.forEach((m, i) => {
+      m.emissive.setHex(state.rear.shieldBreaker ? 0x39f27a : rearColor)
+      m.emissiveIntensity = isRearDark
+        ? 0.08
+        : state.rear.shieldBreaker
+          ? 1.85 + Math.sin(t * 8 - i * 0.8) * 0.35
+          : 0.55
+    })
+    this.rearValveWheel.rotation.z += (-state.rear.valveAngle - this.rearValveWheel.rotation.z) * Math.min(1, dt * 9)
+    this.rearValveLedMat.emissive.setHex(state.rear.valvePulse > 0.1 ? 0x7affff : 0xffcf5c)
+    this.rearValveLedMat.emissiveIntensity = state.rear.valvePulse > 0.1 ? 2.2 : 0.85
 
     // Twin Turbo-Laser bolts flying into deep space
     for (const b of this.laserBolts) {
@@ -2058,20 +2698,17 @@ export class CockpitScene {
       }
     }
 
-    // Free-camera flick inertia & smooth yaw/pitch/zoom glide
+    // Free-camera flick inertia & smooth 360° yaw/pitch/zoom glide
     if (Math.abs(this.yawVel) > 0.005 || Math.abs(this.pitchVel) > 0.005) {
-      const closedLimit = state.hatch.progress < 0.3 ? 0.48 : null
-      this.goalYaw = THREE.MathUtils.clamp(
-        this.goalYaw + this.yawVel * dt,
-        closedLimit !== null ? -closedLimit : CAM_YAW_MIN,
-        closedLimit !== null ? closedLimit : CAM_YAW_MAX,
-      )
-      this.goalPitch = THREE.MathUtils.clamp(
-        this.goalPitch + this.pitchVel * dt,
-        closedLimit !== null ? -closedLimit : CAM_PITCH_MIN,
-        closedLimit !== null ? closedLimit : CAM_PITCH_MAX,
-      )
-      const damp = Math.exp(-10 * dt)
+      const closed = state.hatch.progress < 0.3
+      if (closed) {
+        this.goalYaw = THREE.MathUtils.clamp(this.goalYaw + this.yawVel * dt, -CAM_YAW_CLOSED_LIMIT, CAM_YAW_CLOSED_LIMIT)
+        this.goalPitch = THREE.MathUtils.clamp(this.goalPitch + this.pitchVel * dt, -CAM_YAW_CLOSED_LIMIT, CAM_YAW_CLOSED_LIMIT)
+      } else {
+        this.goalYaw += this.yawVel * dt
+        this.goalPitch = THREE.MathUtils.clamp(this.goalPitch + this.pitchVel * dt, CAM_PITCH_MIN, CAM_PITCH_MAX)
+      }
+      const damp = Math.exp(-9.5 * dt)
       this.yawVel *= damp
       this.pitchVel *= damp
       this.updateDeckHeuristic()
@@ -2090,6 +2727,9 @@ export class CockpitScene {
     const lerpRate = Math.min(1, dt * 11)
     this.curCamPos.lerp(this.goalCamPos, lerpRate)
     this.curCamTarget.lerp(this.goalCamTarget, lerpRate)
+
+    // Smart rear-bulkhead visibility: hide cleanly only when front camera sits outside behind z=8.05
+    this.rearBulkhead.visible = state.hatch.progress > 0.25 && this.curCamPos.z < 8.05
 
     let sx = 0
     let sy = 0

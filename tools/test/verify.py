@@ -187,6 +187,34 @@ def main():
             cam_elev = page.evaluate("() => window.__coreDeck.getCameraView()")
             assert abs(cam_elev["elev"] - 0.9) < 0.05, f"expected cam elev ~0.9, got {cam_elev}"
 
+            # 2d. 360° LEFT SIDE (-90°) looking past left wing at Giant Ringed Gas Planet!
+            page.evaluate("() => { window.__coreDeck.setCameraView(-Math.PI / 2, 0.14, 1.16, true, 0); window.__coreDeck.step(0.04, 4); }")
+            cam_side_l = page.evaluate("() => window.__coreDeck.getCameraView()")
+            assert abs(cam_side_l["yaw"] + 1.5708) < 0.08, f"expected left 90° yaw, got {cam_side_l}"
+            page.wait_for_timeout(120)
+            page.screenshot(path=str(out_dir / "02d_phone_side_planet.png"))
+
+            # 2e. 360° RIGHT SIDE (+90°) looking past right wing at Rotating Orbital Ring Station!
+            page.evaluate("() => { window.__coreDeck.setCameraView(Math.PI / 2, 0.08, 1.16, true, 0); window.__coreDeck.step(0.04, 4); }")
+            page.wait_for_timeout(120)
+            page.screenshot(path=str(out_dir / "02e_phone_side_station.png"))
+
+            # 2f. 360° REAR (180°): Warp Reactor, O2 Cryo Tanks, Coolant Valve purge & Aft Shield Breaker!
+            page.evaluate("""() => {
+                const d = window.__coreDeck;
+                d.setDeck('back', true);
+                d.toggleRearShield();
+                d.turnRearValve(2.6);
+                d.step(0.04, 16);
+            }""")
+            s_rear = page.evaluate("() => window.__coreDeck.state()")
+            assert s_rear["rear"]["shieldBreaker"] is True, f"expected rear shieldBreaker True, got {s_rear['rear']}"
+            assert s_rear["rear"]["valveAngle"] > 2.0, f"expected rear valve spun, got {s_rear['rear']}"
+            assert page.evaluate("() => window.__coreDeck.getDeck()") == "back", "expected deck == 'back'"
+            page.wait_for_timeout(120)
+            page.screenshot(path=str(out_dir / "02f_phone_rear_180.png"))
+            page.evaluate("() => { window.__coreDeck.toggleRearShield(); }")
+
             # 3. Center Console: cold start ACTIVE + Visor drop & lock-on
             page.evaluate("""() => {
                 const d = window.__coreDeck;
@@ -348,11 +376,23 @@ def main():
             page.wait_for_timeout(160)
             page.screenshot(path=str(out_dir / "07_desktop_clamshell_open.png"))
 
+            # 7b. Desktop 1280x800: 180° Rear Bulkhead Panoramic Vista
+            page.evaluate("""() => {
+                const d = window.__coreDeck;
+                d.setDeck('back', true);
+                d.toggleRearShield();
+                d.step(0.04, 12);
+            }""")
+            page.wait_for_timeout(160)
+            page.screenshot(path=str(out_dir / "07b_desktop_rear_180.png"))
+            page.evaluate("() => { window.__coreDeck.toggleRearShield(); }")
+
             # 8. Desktop 1280x800: Sealed 3-step Auth exterior view
             page.evaluate("""() => {
                 const d = window.__coreDeck;
                 d.setHatchOpen(false, true);
                 d.resetAuth();
+                d.resetCamera(true);
                 d.step(0.05, 6);
             }""")
             page.wait_for_timeout(160)

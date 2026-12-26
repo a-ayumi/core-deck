@@ -31,6 +31,7 @@ const IMMEDIATE_DRAG_EXACT = new Set([
   'visor',
   'vent',
   'yoke-stick',
+  'rear-valve',
 ])
 
 function isImmediateDragControl(id: string): boolean {
@@ -117,11 +118,21 @@ export class CockpitInteraction {
     const hits = this.raycaster.intersectObjects(this.scene.hitTargets, false)
     if (hits.length === 0) return null
 
+    const isVisibleChain = (obj: THREE.Object3D): boolean => {
+      let cur: THREE.Object3D | null = obj
+      while (cur) {
+        if (!cur.visible) return false
+        cur = cur.parent
+      }
+      return true
+    }
+
     const hatchProgress = this.engine.getState().hatch.progress
     // When hatch is closed (<0.45), ONLY exterior 'auth-*' controls respond.
     // When open (>=0.45), IGNORE exterior 'auth-*' hitboxes!
     let firstValid: { id: string; point: THREE.Vector3 } | null = null
     for (const h of hits) {
+      if (!isVisibleChain(h.object)) continue
       const id = h.object.userData.controlId
       if (typeof id !== 'string') continue
       if (hatchProgress < 0.45) {
@@ -237,6 +248,8 @@ export class CockpitInteraction {
       this.engine.loadRevolverRound()
     } else if (controlId === 'revolver-fire') {
       this.engine.fireRevolver()
+    } else if (controlId === 'rear-shield') {
+      this.engine.toggleRearShield()
     }
   }
 
@@ -509,6 +522,8 @@ export class CockpitInteraction {
       const instVel = deltaRad / dt
       p.spinVelEma = p.spinVelEma * 0.55 + instVel * 0.45
       this.engine.spinRevolver(deltaRad, THREE.MathUtils.clamp(p.spinVelEma, -60, 60))
+    } else if (p.controlId === 'rear-valve') {
+      this.engine.turnRearValve((dx - dy * 0.6) * 0.036)
     }
   }
 
@@ -621,6 +636,8 @@ export class CockpitInteraction {
       } else {
         this.engine.releaseSwordDrag()
       }
+    } else if (p.controlId === 'rear-valve' && isTap) {
+      this.engine.turnRearValve(Math.PI * 0.85)
     } else if (p.controlId === 'revolver-cylinder') {
       const s = this.engine.getState()
       if (isTap) {
